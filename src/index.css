@@ -1,0 +1,165 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --vice-pink: #f46ea7;
+    --vice-pink-bright: #ff6fb0;
+    --vice-gold: #ffbe55;
+    --vice-teal: #38d9c0;
+    --vice-ocean: #2894c8;
+    --vice-navy: #1d233a;
+    --vice-navy-deep: #14192b;
+    --vice-card: #222842;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #161b2e;
+    color: #f4f6fc;
+  }
+}
+
+.font-gta {
+  font-family: 'Barlow Condensed', Impact, sans-serif;
+  letter-spacing: 0.04em;
+}
+
+.font-mono-hud {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+@keyframes reticleSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes reticlePulse {
+  0%, 100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes missionPassedIn {
+  0% {
+    opacity: 0;
+    transform: scale(1.18) skewX(-6deg);
+    filter: blur(8px);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1) skewX(-4deg);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) skewX(-4deg);
+    filter: blur(0px);
+  }
+}
+
+@keyframes viceSweep {
+  0% {
+    transform: translateX(-120%) skewX(-24deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(160%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes heartFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.5);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes pinDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.75);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-reticle-spin {
+  animation: reticleSpin 9s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-reticle-spin-fast {
+  animation: reticleSpin 3.5s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-mission-passed {
+  animation: missionPassedIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-vice-sweep {
+  animation: viceSweep 1.3s ease-out forwards;
+}
+
+.animate-heart-float {
+  animation: heartFloat 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-pin-drop {
+  animation: pinDrop 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Custom sleek GTA scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(20, 25, 43, 0.45);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(244, 110, 167, 0.45);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(244, 110, 167, 0.75);
+}

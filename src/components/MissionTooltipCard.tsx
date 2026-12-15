@@ -1,0 +1,204 @@
+import React from 'react';
+import {
+  Calendar,
+  Check,
+  ExternalLink,
+  Heart,
+  Move,
+  Pencil,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { getRoomName, ROOM_BY_ID } from '../data/floorplan';
+import { Mission } from '../types/mission';
+
+interface MissionTooltipCardProps {
+  mission: Mission;
+  appreciationName: string;
+  customRoomNames?: Record<string, string>;
+  playerMode: boolean;
+  isBusy?: boolean;
+  onComplete: (mission: Mission) => void;
+  onEdit: (mission: Mission) => void;
+  onStartMove: (mission: Mission) => void;
+  onDelete: (mission: Mission) => void;
+  onClose: () => void;
+}
+
+const PRIORITY_META: Record<1 | 2 | 3 | 4, { label: string; color: string }> = {
+  4: { label: 'P1 URGENT', color: '#ffbe55' },
+  3: { label: 'P2 HIGH', color: '#f46ea7' },
+  2: { label: 'P3 MEDIUM', color: '#38d9c0' },
+  1: { label: 'P4 CHILL', color: '#94a3b8' },
+};
+
+export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
+  mission,
+  appreciationName,
+  customRoomNames,
+  playerMode,
+  isBusy = false,
+  onComplete,
+  onEdit,
+  onStartMove,
+  onDelete,
+  onClose,
+}) => {
+  const room = mission.roomId ? ROOM_BY_ID[mission.roomId] : undefined;
+  const roomName = getRoomName(mission.roomId, customRoomNames);
+  const badgeCode = room?.shortCode || 'HQ';
+  const priorityInfo = PRIORITY_META[mission.priority];
+  const isUrgent = mission.priority === 4;
+
+  const appreciationLine =
+    mission.appreciationNote?.trim() || `${appreciationName || 'Home HQ'} will appreciate this`;
+
+  return (
+    <div
+      className="w-[364px] max-w-[calc(100vw-24px)] bg-[#20263f]/97 backdrop-blur-md shadow-[0_22px_50px_rgba(9,13,28,0.68)] border border-white/10 overflow-hidden text-left animate-pin-drop"
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* Signature Send Him GTA Missions 3px neon-pink / gold top stripe */}
+      <div
+        className="h-[3.5px] w-full"
+        style={{
+          background: isUrgent
+            ? 'linear-gradient(90deg, #ffbe55 0%, #f46ea7 100%)'
+            : 'linear-gradient(90deg, #f46ea7 0%, #ff8fc1 100%)',
+        }}
+      />
+
+      <div className="p-4">
+        {/* Header row: Pink square code badge + condensed GTA ALL-CAPS title + close */}
+        <div className="flex items-start gap-3">
+          <div
+            className="w-10 h-10 shrink-0 flex items-center justify-center font-gta font-extrabold text-xl text-[#171c2f] shadow-inner"
+            style={{ backgroundColor: isUrgent ? '#ffbe55' : '#f46ea7' }}
+          >
+            {badgeCode}
+          </div>
+
+          <div className="flex-1 min-w-0 pt-0.5">
+            <h3 className="font-gta font-extrabold text-[23px] leading-[1.06] uppercase tracking-wide text-white break-words">
+              {mission.title}
+            </h3>
+            <div className="mt-1 flex items-center gap-1.5 text-[12.5px] text-slate-200/95">
+              <span className="inline-flex items-center gap-0.5 text-[#f46ea7] font-semibold">
+                <span>+</span>
+                {Array.from({ length: mission.hearts }).map((_, i) => (
+                  <Heart key={i} size={12} className="fill-[#f46ea7] text-[#f46ea7]" />
+                ))}
+              </span>
+              <span className="truncate text-slate-300">{appreciationLine}</span>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            aria-label="Close mission card"
+            className="p-1 text-slate-400 hover:text-white hover:bg-white/10 rounded transition cursor-pointer"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Mission flavor description */}
+        {mission.description && (
+          <p className="mt-3 text-[13.5px] leading-relaxed text-slate-200/90 border-l-2 border-[#f46ea7]/60 pl-2.5">
+            {mission.description}
+          </p>
+        )}
+
+        {/* Meta tags row */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-mono-hud">
+          <span className="px-2 py-0.5 bg-white/10 text-white uppercase tracking-wider">
+            {roomName}
+          </span>
+          <span
+            className="px-2 py-0.5 uppercase font-semibold"
+            style={{
+              backgroundColor: `${priorityInfo.color}22`,
+              color: priorityInfo.color,
+            }}
+          >
+            {priorityInfo.label}
+          </span>
+          {mission.dueString && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-sky-400/15 text-sky-200">
+              <Calendar size={11} />
+              {mission.dueString}
+            </span>
+          )}
+          {mission.projectName && (
+            <span className="px-2 py-0.5 bg-white/6 text-slate-300">
+              #{mission.projectName}
+            </span>
+          )}
+        </div>
+
+        {/* Todoist Labels */}
+        {mission.labels.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {mission.labels.slice(0, 5).map((label) => (
+              <span
+                key={label}
+                className="text-[10.5px] text-pink-200/80 bg-[#f46ea7]/12 px-1.5 py-0.5 rounded-xs"
+              >
+                @{label}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Primary Action Row */}
+        <div className="mt-4 pt-3 border-t border-white/10 flex items-center gap-2">
+          <button
+            disabled={isBusy}
+            onClick={() => onComplete(mission)}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-[#f46ea7] hover:bg-[#ff7eb6] active:scale-[0.98] disabled:opacity-50 text-[#151a2e] font-gta font-extrabold text-[16px] uppercase tracking-wider whitespace-nowrap transition cursor-pointer shadow-[0_6px_20px_rgba(244,110,167,0.35)]"
+          >
+            <Check size={16} strokeWidth={3} />
+            {isBusy ? 'SYNCING...' : 'MISSION COMPLETE'}
+          </button>
+
+          {!playerMode && (
+            <div className="flex items-center gap-1">
+              <button
+                title="Move pin on map"
+                onClick={() => onStartMove(mission)}
+                className="p-2.5 bg-white/8 hover:bg-white/16 text-slate-200 hover:text-white transition cursor-pointer"
+              >
+                <Move size={15} />
+              </button>
+              <button
+                title="Edit mission"
+                onClick={() => onEdit(mission)}
+                className="p-2.5 bg-white/8 hover:bg-white/16 text-slate-200 hover:text-white transition cursor-pointer"
+              >
+                <Pencil size={15} />
+              </button>
+              {mission.todoistUrl && (
+                <a
+                  href={mission.todoistUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open in Todoist"
+                  className="p-2.5 bg-white/8 hover:bg-white/16 text-slate-200 hover:text-white transition"
+                >
+                  <ExternalLink size={15} />
+                </a>
+              )}
+              <button
+                title="Delete mission"
+                onClick={() => onDelete(mission)}
+                className="p-2.5 bg-white/8 hover:bg-rose-500/30 text-slate-300 hover:text-rose-200 transition cursor-pointer"
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
