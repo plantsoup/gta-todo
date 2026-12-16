@@ -1,0 +1,17 @@
+services:
+  gta-todo:
+    image: spearg/gta:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: gta-todo
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "8080:8080"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

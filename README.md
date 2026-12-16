@@ -28,3 +28,16 @@ npm run dev
 Then open [http://localhost:5173](http://localhost:5173).
 
 To connect your Todoist account, click **CONNECT TODOIST** in the top-right header and paste your personal API token from **Todoist Settings → Integrations → Developer** (or set `VITE_TODOIST_API_TOKEN` in a local `.env` file).
+
+## Running with Docker
+
+```bash
+docker run -d --name gta-todo -p 8080:8080 --restart unless-stopped spearg/gta:latest
+```
+
+Or with Docker Compose:
+
+```bash
+docker compose up -d --build
+```
+
