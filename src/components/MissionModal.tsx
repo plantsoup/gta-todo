@@ -1,13 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { Heart, Sparkles, X } from 'lucide-react';
+import { Globe, Heart, Home, PinOff, Search, Sparkles, X } from 'lucide-react';
 import { getRoomName, MISSION_PRESETS, ROOMS } from '../data/floorplan';
-import { Mission, MissionIconKey, TodoistProject } from '../types/mission';
+import { OsmSearchResult, searchOsmPlaces } from '../services/osm';
+import {
+  HomeBaseCoords,
+  LocationKind,
+  Mission,
+  MissionIconKey,
+  TodoistProject,
+  WorldLocation,
+  getMissionLocationKind,
+} from '../types/mission';
 import { MISSION_ICON_OPTIONS, MissionIcon } from './MissionIcon';
 
 export interface MissionFormValues {
   title: string;
   description: string;
-  roomId: string;
+  locationKind: LocationKind;
+  roomId: string | null;
+  worldLocation: WorldLocation | null;
   hearts: 1 | 2 | 3;
   priority: 1 | 2 | 3 | 4;
   dueString: string;
@@ -19,7 +30,10 @@ export interface MissionFormValues {
 interface MissionModalProps {
   isOpen: boolean;
   editingMission: Mission | null;
+  initialLocationKind?: LocationKind;
   initialRoomId?: string;
+  initialWorldLocation?: WorldLocation | null;
+  homeCoords: HomeBaseCoords;
   projects: TodoistProject[];
   defaultProjectId: string;
   isTodoistConnected: boolean;
@@ -33,7 +47,10 @@ interface MissionModalProps {
 export const MissionModal: React.FC<MissionModalProps> = ({
   isOpen,
   editingMission,
+  initialLocationKind,
   initialRoomId,
+  initialWorldLocation,
+  homeCoords,
   projects,
   defaultProjectId,
   isTodoistConnected,
@@ -45,7 +62,14 @@ export const MissionModal: React.FC<MissionModalProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [locationKind, setLocationKind] = useState<LocationKind>('home');
   const [roomId, setRoomId] = useState('kitchen-diner');
+  const [worldLocation, setWorldLocation] = useState<WorldLocation | null>(null);
+  const [placeLabelInput, setPlaceLabelInput] = useState('');
+  const [osmQuery, setOsmQuery] = useState('');
+  const [osmResults, setOsmResults] = useState<OsmSearchResult[]>([]);
+  const [isSearchingOsm, setIsSearchingOsm] = useState(false);
+
   const [hearts, setHearts] = useState<1 | 2 | 3>(2);
   const [priority, setPriority] = useState<1 | 2 | 3 | 4>(3);
   const [dueString, setDueString] = useState('');
@@ -55,10 +79,17 @@ export const MissionModal: React.FC<MissionModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    setOsmResults([]);
+    setOsmQuery('');
+
     if (editingMission) {
+      const kind = getMissionLocationKind(editingMission);
       setTitle(editingMission.title);
       setDescription(editingMission.description);
+      setLocationKind(kind);
       setRoomId(editingMission.roomId || 'kitchen-diner');
+      setWorldLocation(editingMission.worldLocation || null);
+      setPlaceLabelInput(editingMission.worldLocation?.placeName || '');
       setHearts(editingMission.hearts);
       setPriority(editingMission.priority);
       setDueString(editingMission.dueString || '');
@@ -66,29 +97,74 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       setProjectId(editingMission.projectId || defaultProjectId || '');
       setAppreciationNote(editingMission.appreciationNote || '');
     } else {
+      const kind =
+        initialLocationKind ||
+        (initialWorldLocation ? 'world' : initialRoomId ? 'home' : 'home');
       const targetRoom = initialRoomId || 'kitchen-diner';
       const roomObj = ROOMS.find((r) => r.id === targetRoom);
       setTitle('');
       setDescription('');
+      setLocationKind(kind);
       setRoomId(targetRoom);
+      setWorldLocation(initialWorldLocation || null);
+      setPlaceLabelInput(initialWorldLocation?.placeName || '');
       setHearts(2);
       setPriority(3);
       setDueString('Today');
-      setIcon(roomObj?.defaultIcon || 'sparkles');
+      setIcon(
+        kind === 'world'
+          ? 'shopping'
+          : kind === 'unpinned'
+          ? 'sparkles'
+          : roomObj?.defaultIcon || 'sparkles'
+      );
       setProjectId(defaultProjectId || '');
       setAppreciationNote('');
     }
-  }, [isOpen, editingMission, initialRoomId, defaultProjectId]);
+  }, [
+    isOpen,
+    editingMission,
+    initialLocationKind,
+    initialRoomId,
+    initialWorldLocation,
+    defaultProjectId,
+  ]);
 
   if (!isOpen) return null;
+
+  const handleOsmSearch = async () => {
+    if (!osmQuery.trim()) return;
+    setIsSearchingOsm(true);
+    try {
+      const results = await searchOsmPlaces(osmQuery, homeCoords);
+      setOsmResults(results);
+    } catch {
+      setOsmResults([]);
+    } finally {
+      setIsSearchingOsm(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+
+    let finalWorldLoc: WorldLocation | null = null;
+    if (locationKind === 'world') {
+      const base = worldLocation || { lat: homeCoords.lat, lng: homeCoords.lng };
+      finalWorldLoc = {
+        lat: base.lat,
+        lng: base.lng,
+        placeName: placeLabelInput.trim() || base.placeName || 'Outside Location',
+      };
+    }
+
     onSubmit({
       title: title.trim(),
       description: description.trim(),
-      roomId,
+      locationKind,
+      roomId: locationKind === 'home' ? roomId : null,
+      worldLocation: finalWorldLoc,
       hearts,
       priority,
       dueString: dueString.trim(),
@@ -104,11 +180,11 @@ export const MissionModal: React.FC<MissionModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#0c1020]/75 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0c1020]/75 backdrop-blur-xs p-3 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[#1e243d] border border-white/15 border-t-[4px] border-t-[#f46ea7] shadow-[0_24px_70px_rgba(6,10,24,0.8)]"
+        className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-[#1e243d] border border-white/15 border-t-[4px] border-t-[#f46ea7] shadow-[0_24px_70px_rgba(6,10,24,0.8)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -118,7 +194,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               {isTodoistConnected ? 'SYNCED TO TODOIST LIVE' : 'LOCAL MISSION BRIEF'}
             </div>
             <h2 className="font-gta font-extrabold text-3xl uppercase text-white leading-none mt-0.5">
-              {editingMission ? 'EDIT MISSION' : 'DROP NEW MISSION'}
+              {editingMission ? 'EDIT MISSION' : 'NEW MISSION'}
             </h2>
           </div>
           <button
@@ -129,8 +205,8 @@ export const MissionModal: React.FC<MissionModalProps> = ({
           </button>
         </div>
 
-        {/* Quick Presets (for new missions only) */}
-        {!editingMission && (
+        {/* Quick Presets (for new home missions) */}
+        {!editingMission && locationKind === 'home' && (
           <div className="px-5 pt-4">
             <div className="text-[11px] font-mono-hud text-slate-400 uppercase mb-2 flex items-center gap-1.5">
               <Sparkles size={12} className="text-[#ffbe55]" />
@@ -144,6 +220,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                   onClick={() => {
                     setTitle(preset.title);
                     setDescription(preset.description);
+                    setLocationKind('home');
                     setRoomId(preset.roomId);
                     setHearts(preset.hearts);
                     setPriority(preset.priority);
@@ -160,6 +237,60 @@ export const MissionModal: React.FC<MissionModalProps> = ({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {/* 3-Way Location Kind Selector */}
+          <div>
+            <label className="block text-[11px] font-mono-hud uppercase text-slate-300 mb-1.5">
+              MAP PIN / LOCATION
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setLocationKind('home')}
+                className={`py-2 px-2 flex items-center justify-center gap-1.5 border font-gta font-extrabold text-[15px] uppercase tracking-wider transition cursor-pointer ${
+                  locationKind === 'home'
+                    ? 'bg-[#f46ea7] border-[#f46ea7] text-[#151a2e]'
+                    : 'bg-[#151a2e] border-white/12 text-slate-300 hover:text-white'
+                }`}
+              >
+                <Home size={14} />
+                HOUSE
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocationKind('world');
+                  if (!worldLocation) {
+                    setWorldLocation({
+                      lat: homeCoords.lat,
+                      lng: homeCoords.lng,
+                      placeName: homeCoords.label,
+                    });
+                  }
+                }}
+                className={`py-2 px-2 flex items-center justify-center gap-1.5 border font-gta font-extrabold text-[15px] uppercase tracking-wider transition cursor-pointer ${
+                  locationKind === 'world'
+                    ? 'bg-[#38d9c0] border-[#38d9c0] text-[#151a2e]'
+                    : 'bg-[#151a2e] border-white/12 text-slate-300 hover:text-white'
+                }`}
+              >
+                <Globe size={14} />
+                OUTSIDE
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocationKind('unpinned')}
+                className={`py-2 px-2 flex items-center justify-center gap-1.5 border font-gta font-extrabold text-[15px] uppercase tracking-wider transition cursor-pointer ${
+                  locationKind === 'unpinned'
+                    ? 'bg-[#ffbe55] border-[#ffbe55] text-[#151a2e]'
+                    : 'bg-[#151a2e] border-white/12 text-slate-300 hover:text-white'
+                }`}
+              >
+                <PinOff size={14} />
+                UNPINNED
+              </button>
+            </div>
+          </div>
+
           <div>
             <label className="block text-[11px] font-mono-hud uppercase text-slate-300 mb-1.5">
               MISSION OBJECTIVE *
@@ -170,7 +301,13 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Unload dishwasher, Clean Garage Office desk..."
+              placeholder={
+                locationKind === 'world'
+                  ? 'e.g. Pick up dry cleaning, Grab coffee, Post parcel...'
+                  : locationKind === 'unpinned'
+                  ? 'e.g. Call dentist, Renew car insurance...'
+                  : 'e.g. Unload dishwasher, Clean Garage Office desk...'
+              }
               className="w-full px-3 py-2.5 bg-[#151a2e] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#f46ea7]"
             />
           </div>
@@ -188,61 +325,175 @@ export const MissionModal: React.FC<MissionModalProps> = ({
             />
           </div>
 
-          {/* Room & Due Date */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-mono-hud uppercase text-slate-300 mb-1.5">
-                TARGET ROOM / ZONE
-              </label>
-              <select
-                value={roomId}
-                onChange={(e) => {
-                  const nextRoomId = e.target.value;
-                  setRoomId(nextRoomId);
-                  if (!editingMission) {
-                    const r = ROOMS.find((item) => item.id === nextRoomId);
-                    if (r) setIcon(r.defaultIcon);
-                  }
-                }}
-                className="w-full px-3 py-2.5 bg-[#151a2e] border border-white/15 text-sm text-white focus:outline-none focus:border-[#f46ea7]"
-              >
-                <optgroup label="Ground Floor">
-                  {groundRooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {getRoomName(r.id, customRoomNames)}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="Detached Garage Office & Garden">
-                  {detachedRooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {getRoomName(r.id, customRoomNames)}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="1st Floor">
-                  {firstRooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {getRoomName(r.id, customRoomNames)}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-            </div>
+          {/* Conditional Location Details */}
+          {locationKind === 'home' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-mono-hud uppercase text-slate-300 mb-1.5">
+                  TARGET ROOM / ZONE
+                </label>
+                <select
+                  value={roomId}
+                  onChange={(e) => {
+                    const nextRoomId = e.target.value;
+                    setRoomId(nextRoomId);
+                    if (!editingMission) {
+                      const r = ROOMS.find((item) => item.id === nextRoomId);
+                      if (r) setIcon(r.defaultIcon);
+                    }
+                  }}
+                  className="w-full px-3 py-2.5 bg-[#151a2e] border border-white/15 text-sm text-white focus:outline-none focus:border-[#f46ea7]"
+                >
+                  <optgroup label="Ground Floor">
+                    {groundRooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {getRoomName(r.id, customRoomNames)}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Detached Garage Office & Garden">
+                    {detachedRooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {getRoomName(r.id, customRoomNames)}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="1st Floor">
+                    {firstRooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {getRoomName(r.id, customRoomNames)}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
 
-            <div>
-              <label className="block text-[11px] font-mono-hud uppercase text-slate-300 mb-1.5">
-                DUE (NATURAL DATE)
-              </label>
-              <input
-                type="text"
-                value={dueString}
-                onChange={(e) => setDueString(e.target.value)}
-                placeholder="Today, Tomorrow, Sat 10am..."
-                className="w-full px-3 py-2.5 bg-[#151a2e] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#f46ea7]"
-              />
+              <div>
+                <label className="block text-[11px] font-mono-hud uppercase text-slate-300 mb-1.5">
+                  DUE (NATURAL DATE)
+                </label>
+                <input
+                  type="text"
+                  value={dueString}
+                  onChange={(e) => setDueString(e.target.value)}
+                  placeholder="Today, Tomorrow, Sat 10am..."
+                  className="w-full px-3 py-2.5 bg-[#151a2e] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#f46ea7]"
+                />
+              </div>
             </div>
-          </div>
+          )}
+
+          {locationKind === 'world' && (
+            <div className="p-3 bg-[#151a2e] border border-[#38d9c0]/35 space-y-2.5">
+              <div className="text-[11px] font-mono-hud text-[#38d9c0] uppercase">
+                OPENSTREETMAP LOCATION
+              </div>
+
+              {/* Search OSM right inside modal */}
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={osmQuery}
+                  onChange={(e) => setOsmQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleOsmSearch();
+                    }
+                  }}
+                  placeholder="Search shop, cafe, street, postcode..."
+                  className="flex-1 px-2.5 py-2 bg-[#1c233b] border border-white/12 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#38d9c0]"
+                />
+                <button
+                  type="button"
+                  onClick={handleOsmSearch}
+                  disabled={isSearchingOsm}
+                  className="px-3 py-2 bg-[#38d9c0] hover:bg-[#5ce5cf] text-[#151a2e] font-gta font-extrabold text-sm uppercase inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Search size={13} />
+                  {isSearchingOsm ? '...' : 'FIND'}
+                </button>
+              </div>
+
+              {osmResults.length > 0 && (
+                <div className="max-h-36 overflow-y-auto border border-white/10 divide-y divide-white/8 bg-[#121729]">
+                  {osmResults.map((res) => (
+                    <button
+                      key={res.placeId}
+                      type="button"
+                      onClick={() => {
+                        setWorldLocation({
+                          lat: res.lat,
+                          lng: res.lng,
+                          placeName: res.name,
+                        });
+                        setPlaceLabelInput(res.name);
+                        setOsmResults([]);
+                      }}
+                      className="w-full text-left px-2.5 py-2 hover:bg-white/8 cursor-pointer"
+                    >
+                      <div className="text-xs font-medium text-white truncate">{res.name}</div>
+                      <div className="text-[10px] text-slate-400 truncate">{res.displayName}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">
+                    PLACE LABEL
+                  </label>
+                  <input
+                    type="text"
+                    value={placeLabelInput}
+                    onChange={(e) => setPlaceLabelInput(e.target.value)}
+                    placeholder="e.g. Tesco Express, Post Office"
+                    className="w-full px-2.5 py-2 bg-[#1c233b] border border-white/12 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#38d9c0]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono-hud uppercase text-slate-400 mb-1">
+                    DUE (NATURAL DATE)
+                  </label>
+                  <input
+                    type="text"
+                    value={dueString}
+                    onChange={(e) => setDueString(e.target.value)}
+                    placeholder="Today, Tomorrow..."
+                    className="w-full px-2.5 py-2 bg-[#1c233b] border border-white/12 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#f46ea7]"
+                  />
+                </div>
+              </div>
+
+              {worldLocation && (
+                <div className="text-[10px] font-mono-hud text-slate-400">
+                  PIN COORDS: {worldLocation.lat.toFixed(5)}, {worldLocation.lng.toFixed(5)}
+                </div>
+              )}
+            </div>
+          )}
+
+          {locationKind === 'unpinned' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <div className="p-2.5 bg-[#ffbe55]/10 border border-[#ffbe55]/30 text-xs text-amber-200/90 leading-snug">
+                No map pin. Shows in <strong>BRIEF</strong> &amp; the <strong>UNPINNED</strong> tray
+                until you complete it or pin it later.
+              </div>
+              <div>
+                <label className="block text-[11px] font-mono-hud uppercase text-slate-300 mb-1.5">
+                  DUE (NATURAL DATE)
+                </label>
+                <input
+                  type="text"
+                  value={dueString}
+                  onChange={(e) => setDueString(e.target.value)}
+                  placeholder="Today, Tomorrow, This week..."
+                  className="w-full px-3 py-2.5 bg-[#151a2e] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#f46ea7]"
+                />
+              </div>
+            </div>
+          )}
 
           {/* Hearts Reward & Todoist Priority */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -386,6 +637,10 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                 ? 'SYNCING...'
                 : editingMission
                 ? 'SAVE MISSION'
+                : locationKind === 'unpinned'
+                ? 'ADD UNPINNED'
+                : locationKind === 'world'
+                ? 'PIN ON WORLD MAP'
                 : 'DROP ON MAP'}
             </button>
           </div>

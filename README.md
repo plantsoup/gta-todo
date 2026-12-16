@@ -5,16 +5,22 @@ A **Grand Theft Auto VI / Send Him GTA Missions**-style interactive home mission
 ## Features
 
 - **Custom Updated Home Floorplan**:
-  - **Ground Floor**: Hall, Stairs, Under-Stairs Store, Lounge (`14'8 × 10'11`), Kitchen/Diner (`18' × 12'1`), plus the updated **Reception** wing partitioned with a **Small Bathroom (WC & Shower)** and **Utility Room (Washer/Dryer/Sink)**.
+  - **Ground Floor**: Hall, Stairs, Under-Stairs Store, Lounge, Kitchen/Diner, plus the updated **Reception** wing partitioned with a **Small Bathroom (WC & Shower)** and **Utility Room (Washer/Dryer/Sink)**.
   - **Detached Garage Office HQ**: Positioned across the back garden patio & stepping-stone path with its own paved driveway, L-shaped workstation desk, dual monitors, and storage shelving.
-  - **1st Floor**: Main Bathroom, Landing, Store, Wardrobe, Bedroom 1 (`11'4 × 10'11`), Bedroom 2 (`11'4 × 10'2`), and Bedroom 3 (`8'1 × 6'11`).
+  - **1st Floor**: Main Bathroom, Landing, Store, Wardrobe, Bedroom 1, Bedroom 2, and Bedroom 3.
+- **Outside Missions on OpenStreetMap (`OUTSIDE (OSM)`)**:
+  - Powered by real [OpenStreetMap](https://www.openstreetmap.org/) tiles (with toggleable **Vice Theme** / **Classic OSM**) and Nominatim place search.
+  - Drop errand pins anywhere in the world, move your **Home HQ** marker (tap it to jump straight back inside the house), locate via GPS, and open locations directly in OpenStreetMap.
+- **Unpinned Missions**:
+  - Create tasks without a map pin (`UNPINNED`), or unpin any house/outside mission with one click while keeping it active in Todoist, `BRIEF`, and the **Unpinned** tray.
+  - Complete unpinned missions directly or pin them later to either the **House** or **Outside (OSM)** map.
 - **Live Todoist Sync (`api.todoist.com/api/v1`)**:
   - Pulls projects, sections, and active tasks directly from Todoist.
-  - Auto-pins tasks to rooms via Todoist labels (`@kitchen`, `@garage-office`, `@utility-room`, `@small-bathroom`, etc.), section names, or smart keyword matching.
-  - Unmatched Todoist tasks appear in the **Unpinned Tasks** tray for one-click pinning onto any room.
+  - Auto-pins tasks to rooms via Todoist labels (`@kitchen`, `@garage-office`, `@utility-room`, `@small-bathroom`, `@outside`, etc.), section names, or smart keyword matching.
+  - Respects manually unpinned or world-pinned Todoist tasks across syncs.
   - Creating, editing, completing, reopening, and deleting missions syncs directly with Todoist.
-- **GTA VI Mission Experience**:
-  - Pan & zoom Vice-styled floorplan map with quick camera focus (`ALL`, `GROUND`, `1ST FLOOR`, `OFFICE HQ`).
+- **GTA VI Mission Experience (Desktop & Mobile)**:
+  - Mobile-first floor framing (`GROUND`, `OFFICE`, `1ST`, `ALL`), 1-finger touch pan & 2-finger pinch-to-zoom, and docked bottom mission cards.
   - Animated segmented targeting reticles, pink heart rewards (`+♥♥♥`), custom appreciation line (`[Name] will appreciate this`), and full-screen **`MISSION PASSED!`** celebration with synthesized audio.
   - **MAP**, **BRIEF**, and **PROGRESS** tabs plus shareable **Player Mode** mission pack links.
 

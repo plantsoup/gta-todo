@@ -8,6 +8,7 @@ export interface SharedMissionPack {
     r: string | null; // roomId
     x?: number;
     y?: number;
+    wl?: { lat: number; lng: number; n?: string }; // worldLocation
     h: 1 | 2 | 3; // hearts
     p: 1 | 2 | 3 | 4; // priority
     i: MissionIconKey; // icon
@@ -27,6 +28,13 @@ export function encodeMissionPack(senderName: string, missions: Mission[]): stri
         r: m.roomId,
         x: m.x !== undefined ? Math.round(m.x) : undefined,
         y: m.y !== undefined ? Math.round(m.y) : undefined,
+        wl: m.worldLocation
+          ? {
+              lat: Number(m.worldLocation.lat.toFixed(5)),
+              lng: Number(m.worldLocation.lng.toFixed(5)),
+              n: m.worldLocation.placeName,
+            }
+          : undefined,
         h: m.hearts,
         p: m.priority,
         i: m.icon,
@@ -62,10 +70,13 @@ export function decodeMissionPack(encoded: string): {
       roomId: item.r,
       x: item.x,
       y: item.y,
+      worldLocation: item.wl
+        ? { lat: item.wl.lat, lng: item.wl.lng, placeName: item.wl.n }
+        : null,
       hearts: item.h || 1,
       priority: item.p || 2,
       icon: item.i || 'sparkles',
-      labels: item.r ? [item.r] : [],
+      labels: item.wl ? ['outside'] : item.r ? [item.r] : [],
       dueString: item.due,
       isCompleted: false,
       createdAt: now,

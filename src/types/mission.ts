@@ -2,6 +2,10 @@ export type FloorLevel = 'ground' | 'first' | 'detached' | 'exterior';
 
 export type CameraFocus = 'overview' | 'ground' | 'first' | 'garage';
 
+export type MapMode = 'home' | 'world';
+
+export type LocationKind = 'home' | 'world' | 'unpinned';
+
 export type ActiveTab = 'map' | 'brief' | 'progress';
 
 export type MissionIconKey =
@@ -19,6 +23,12 @@ export type MissionIconKey =
   | 'package'
   | 'flame'
   | 'heart';
+
+export interface WorldLocation {
+  lat: number;
+  lng: number;
+  placeName?: string;
+}
 
 export interface RoomDef {
   id: string;
@@ -50,11 +60,13 @@ export interface Mission {
   sectionName?: string;
   title: string;
   description: string;
-  /** Room ID or null if unassigned in the intel tray */
+  /** Room ID on the Home Blueprint, or null if outside/unpinned */
   roomId: string | null;
-  /** SVG map coordinates (when placed on the map) */
+  /** SVG map coordinates (when placed on the Home Blueprint) */
   x?: number;
   y?: number;
+  /** Real-world OpenStreetMap coordinates (when placed on the Outside Map) */
+  worldLocation?: WorldLocation | null;
   /** 1..3 pink hearts reward */
   hearts: 1 | 2 | 3;
   /** Todoist API priority: 4 = P1 (urgent), 3 = P2, 2 = P3, 1 = P4 (normal) */
@@ -72,9 +84,11 @@ export interface Mission {
 }
 
 export interface LocalPinOverride {
-  roomId: string;
-  x: number;
-  y: number;
+  mode?: LocationKind;
+  roomId?: string | null;
+  x?: number;
+  y?: number;
+  worldLocation?: WorldLocation | null;
   hearts?: 1 | 2 | 3;
   icon?: MissionIconKey;
   appreciationNote?: string;
@@ -85,6 +99,7 @@ export interface CompletedLogEntry {
   todoistId?: string;
   title: string;
   roomId: string | null;
+  placeName?: string;
   hearts: 1 | 2 | 3;
   completedAt: string;
 }
@@ -129,6 +144,12 @@ export interface TodoistTask {
   created_at?: string;
 }
 
+export interface HomeBaseCoords {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
 export interface AppSettings {
   todoistToken: string;
   selectedProjectId: string; // '' = all projects
@@ -137,4 +158,14 @@ export interface AppSettings {
   soundEnabled: boolean;
   playerMode: boolean;
   customRoomNames: Record<string, string>;
+  homeCoords: HomeBaseCoords;
+  worldMapStyle: 'vice' | 'classic';
+}
+
+export function getMissionLocationKind(mission: Mission): LocationKind {
+  if (mission.worldLocation) return 'world';
+  if (mission.roomId !== null && mission.x !== undefined && mission.y !== undefined) {
+    return 'home';
+  }
+  return 'unpinned';
 }

@@ -181,6 +181,59 @@ export function mapTodoistTasksToMissions(
   return tasks.map((task) => {
     const override = overrides[task.id];
     const sectionName = task.section_id ? sectionMap.get(task.section_id) : undefined;
+    const priority = (task.priority || 1) as 1 | 2 | 3 | 4;
+
+    // Respect explicit user overrides: unpinned, outside (world), or pinned room
+    if (override?.mode === 'unpinned') {
+      return {
+        id: task.id,
+        todoistId: task.id,
+        todoistUrl: task.url || `https://app.todoist.com/app/task/${task.id}`,
+        projectId: task.project_id,
+        projectName: projectMap.get(task.project_id),
+        sectionName,
+        title: task.content,
+        description: task.description || '',
+        roomId: null,
+        worldLocation: null,
+        hearts: override.hearts ?? heartsFromPriority(priority),
+        priority,
+        icon: override.icon ?? iconForMission(null, `${task.content} ${task.description || ''}`),
+        labels: task.labels || [],
+        dueString: task.due?.string,
+        dueDate: task.due?.date,
+        isRecurring: task.due?.is_recurring,
+        isCompleted: Boolean(task.is_completed || task.checked),
+        createdAt: task.added_at || task.created_at || new Date().toISOString(),
+        appreciationNote: override.appreciationNote,
+      };
+    }
+
+    if (override?.mode === 'world' && override.worldLocation) {
+      return {
+        id: task.id,
+        todoistId: task.id,
+        todoistUrl: task.url || `https://app.todoist.com/app/task/${task.id}`,
+        projectId: task.project_id,
+        projectName: projectMap.get(task.project_id),
+        sectionName,
+        title: task.content,
+        description: task.description || '',
+        roomId: null,
+        worldLocation: override.worldLocation,
+        hearts: override.hearts ?? heartsFromPriority(priority),
+        priority,
+        icon: override.icon ?? iconForMission(null, `${task.content} ${task.description || ''}`),
+        labels: task.labels || [],
+        dueString: task.due?.string,
+        dueDate: task.due?.date,
+        isRecurring: task.due?.is_recurring,
+        isCompleted: Boolean(task.is_completed || task.checked),
+        createdAt: task.added_at || task.created_at || new Date().toISOString(),
+        appreciationNote: override.appreciationNote,
+      };
+    }
+
     const roomId = override?.roomId ?? inferRoomForTask(task, sectionName, customRoomNames);
 
     let x = override?.x;
@@ -196,8 +249,6 @@ export function mapTodoistTasksToMissions(
       roomOccupancy[roomId] = (roomOccupancy[roomId] ?? 0) + 1;
     }
 
-    const priority = (task.priority || 1) as 1 | 2 | 3 | 4;
-
     return {
       id: task.id,
       todoistId: task.id,
@@ -210,6 +261,7 @@ export function mapTodoistTasksToMissions(
       roomId,
       x,
       y,
+      worldLocation: null,
       hearts: override?.hearts ?? heartsFromPriority(priority),
       priority,
       icon: override?.icon ?? iconForMission(roomId, `${task.content} ${task.description || ''}`),

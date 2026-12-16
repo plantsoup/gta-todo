@@ -3,15 +3,18 @@ import {
   Calendar,
   Check,
   ExternalLink,
+  Globe,
   Heart,
+  Home,
   MapPin,
   Pencil,
+  PinOff,
   Search,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { getRoomName, ROOMS, ROOM_BY_ID } from '../data/floorplan';
-import { Mission } from '../types/mission';
+import { getMissionLocationKind, Mission } from '../types/mission';
 import { MissionIcon } from './MissionIcon';
 
 interface BriefViewProps {
@@ -21,14 +24,17 @@ interface BriefViewProps {
   playerMode: boolean;
   busyMissionId: string | null;
   onLocateOnMap: (mission: Mission) => void;
-  onPinUnassigned: (mission: Mission) => void;
+  onPinToHome: (mission: Mission) => void;
+  onPinToWorld: (mission: Mission) => void;
+  onUnpin: (mission: Mission) => void;
   onComplete: (mission: Mission) => void;
   onEdit: (mission: Mission) => void;
   onDelete: (mission: Mission) => void;
   onCreateNew: () => void;
+  onCreateUnpinned: () => void;
 }
 
-type FilterZone = 'all' | 'ground' | 'detached' | 'first' | 'unassigned';
+type FilterZone = 'all' | 'ground' | 'detached' | 'first' | 'world' | 'unassigned';
 
 export const BriefView: React.FC<BriefViewProps> = ({
   missions,
@@ -37,11 +43,14 @@ export const BriefView: React.FC<BriefViewProps> = ({
   playerMode,
   busyMissionId,
   onLocateOnMap,
-  onPinUnassigned,
+  onPinToHome,
+  onPinToWorld,
+  onUnpin,
   onComplete,
   onEdit,
   onDelete,
   onCreateNew,
+  onCreateUnpinned,
 }) => {
   const [query, setQuery] = useState('');
   const [zone, setZone] = useState<FilterZone>('all');
@@ -51,13 +60,26 @@ export const BriefView: React.FC<BriefViewProps> = ({
     [missions]
   );
 
+  const counts = useMemo(() => {
+    let world = 0;
+    let unpinned = 0;
+    for (const m of activeMissions) {
+      const kind = getMissionLocationKind(m);
+      if (kind === 'world') world += 1;
+      else if (kind === 'unpinned') unpinned += 1;
+    }
+    return { world, unpinned };
+  }, [activeMissions]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return activeMissions
       .filter((m) => {
-        if (zone === 'unassigned') return !m.roomId;
+        const kind = getMissionLocationKind(m);
+        if (zone === 'unassigned') return kind === 'unpinned';
+        if (zone === 'world') return kind === 'world';
         if (zone !== 'all') {
-          if (!m.roomId) return false;
+          if (kind !== 'home' || !m.roomId) return false;
           const room = ROOM_BY_ID[m.roomId];
           if (!room) return false;
           if (zone === 'detached') {
@@ -70,22 +92,25 @@ export const BriefView: React.FC<BriefViewProps> = ({
       .filter((m) => {
         if (!q) return true;
         const roomName = getRoomName(m.roomId, customRoomNames).toLowerCase();
+        const placeName = (m.worldLocation?.placeName || '').toLowerCase();
         return (
           m.title.toLowerCase().includes(q) ||
           m.description.toLowerCase().includes(q) ||
           roomName.includes(q) ||
+          placeName.includes(q) ||
           m.labels.some((l) => l.toLowerCase().includes(q))
         );
       })
       .sort((a, b) => b.priority - a.priority || b.hearts - a.hearts);
   }, [activeMissions, zone, query, customRoomNames]);
 
-  const filterButtons: Array<{ id: FilterZone; label: string }> = [
-    { id: 'all', label: 'ALL ZONES' },
-    { id: 'ground', label: 'GROUND FLOOR' },
-    { id: 'detached', label: 'GARAGE HQ & GARDEN' },
+  const filterButtons: Array<{ id: FilterZone; label: string; count?: number }> = [
+    { id: 'all', label: 'ALL' },
+    { id: 'ground', label: 'GROUND' },
+    { id: 'detached', label: 'GARAGE & GARDEN' },
     { id: 'first', label: '1ST FLOOR' },
-    { id: 'unassigned', label: 'UNPINNED' },
+    { id: 'world', label: 'OUTSIDE (OSM)', count: counts.world },
+    { id: 'unassigned', label: 'UNPINNED', count: counts.unpinned },
   ];
 
   return (
@@ -98,28 +123,40 @@ export const BriefView: React.FC<BriefViewProps> = ({
               ACTIVE MISSION DOSSIER
             </div>
             <h1 className="font-gta font-extrabold text-4xl sm:text-5xl uppercase tracking-wide text-white leading-none mt-1">
-              HOME OBJECTIVES
+              ALL OBJECTIVES
             </h1>
             <p className="text-sm text-slate-400 mt-1.5">
               {activeMissions.length} active{' '}
-              {activeMissions.length === 1 ? 'mission' : 'missions'} across {ROOMS.length} zones.
-              Complete them to earn hearts &amp; sync live with Todoist.
+              {activeMissions.length === 1 ? 'mission' : 'missions'} across {ROOMS.length} house
+              zones, OpenStreetMap errands, and unpinned tasks.
             </p>
           </div>
 
-          {/* Search input */}
-          <div className="relative w-full md:w-72">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search missions, rooms, @labels..."
-              className="w-full pl-9 pr-3 py-2 bg-[#212842] border border-white/12 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[#f46ea7]"
-            />
+          <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+            {/* Search input */}
+            <div className="relative flex-1 sm:w-64">
+              <Search
+                size={15}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search missions, rooms, places..."
+                className="w-full pl-9 pr-3 py-2 bg-[#212842] border border-white/12 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[#f46ea7]"
+              />
+            </div>
+
+            {!playerMode && (
+              <button
+                onClick={onCreateUnpinned}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#ffbe55]/18 hover:bg-[#ffbe55]/28 border border-[#ffbe55]/45 text-[#ffbe55] font-gta font-extrabold text-[15px] uppercase tracking-wider cursor-pointer shrink-0"
+              >
+                <PinOff size={14} />
+                + UNPINNED
+              </button>
+            )}
           </div>
         </div>
 
@@ -131,13 +168,26 @@ export const BriefView: React.FC<BriefViewProps> = ({
               <button
                 key={btn.id}
                 onClick={() => setZone(btn.id)}
-                className={`px-3 py-1.5 font-gta font-extrabold text-[15px] uppercase tracking-wider transition cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-gta font-extrabold text-[15px] uppercase tracking-wider transition cursor-pointer ${
                   active
-                    ? 'bg-[#f46ea7] text-[#151a2e]'
+                    ? btn.id === 'world'
+                      ? 'bg-[#38d9c0] text-[#151a2e]'
+                      : btn.id === 'unassigned'
+                      ? 'bg-[#ffbe55] text-[#151a2e]'
+                      : 'bg-[#f46ea7] text-[#151a2e]'
                     : 'bg-white/6 text-slate-300 hover:bg-white/12 hover:text-white'
                 }`}
               >
-                {btn.label}
+                <span>{btn.label}</span>
+                {btn.count !== undefined && btn.count > 0 && (
+                  <span
+                    className={`font-mono-hud text-[10px] px-1 ${
+                      active ? 'bg-[#151a2e]/20 font-bold' : 'bg-white/10'
+                    }`}
+                  >
+                    {btn.count}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -151,23 +201,29 @@ export const BriefView: React.FC<BriefViewProps> = ({
               ALL CLEAR IN THIS SECTOR
             </h3>
             <p className="text-sm text-slate-400 mt-1 max-w-md mx-auto">
-              No active missions match this filter. Drop a new pin on the floorplan or connect
-              Todoist to pull in your tasks.
+              No active missions match this filter. Create an indoor, outside (OpenStreetMap), or
+              unpinned mission anytime.
             </p>
             {!playerMode && (
               <button
-                onClick={onCreateNew}
+                onClick={zone === 'unassigned' ? onCreateUnpinned : onCreateNew}
                 className="mt-5 px-5 py-2.5 bg-[#f46ea7] hover:bg-[#ff7eb6] text-[#151a2e] font-gta font-extrabold text-lg uppercase tracking-wider cursor-pointer"
               >
-                + CREATE MISSION
+                {zone === 'unassigned' ? '+ ADD UNPINNED MISSION' : '+ CREATE MISSION'}
               </button>
             )}
           </div>
         ) : (
           <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 pb-10">
             {filtered.map((mission) => {
+              const kind = getMissionLocationKind(mission);
               const room = mission.roomId ? ROOM_BY_ID[mission.roomId] : null;
-              const roomName = getRoomName(mission.roomId, customRoomNames);
+              const locationLabel =
+                kind === 'world'
+                  ? mission.worldLocation?.placeName || 'Outside Location'
+                  : kind === 'home'
+                  ? getRoomName(mission.roomId, customRoomNames)
+                  : 'Unpinned';
               const isUrgent = mission.priority === 4;
               const isBusy = busyMissionId === mission.id;
 
@@ -179,11 +235,14 @@ export const BriefView: React.FC<BriefViewProps> = ({
                   <div
                     className="h-[3px] w-full"
                     style={{
-                      backgroundColor: !mission.roomId
-                        ? '#ffbe55'
-                        : isUrgent
-                        ? '#ffbe55'
-                        : '#f46ea7',
+                      backgroundColor:
+                        kind === 'unpinned'
+                          ? '#ffbe55'
+                          : kind === 'world'
+                          ? '#38d9c0'
+                          : isUrgent
+                          ? '#ffbe55'
+                          : '#f46ea7',
                     }}
                   />
 
@@ -192,7 +251,12 @@ export const BriefView: React.FC<BriefViewProps> = ({
                       <div
                         className="w-10 h-10 shrink-0 flex items-center justify-center font-gta font-extrabold text-lg text-[#171c2f]"
                         style={{
-                          backgroundColor: isUrgent ? '#ffbe55' : '#f46ea7',
+                          backgroundColor:
+                            isUrgent
+                              ? '#ffbe55'
+                              : kind === 'world'
+                              ? '#38d9c0'
+                              : '#f46ea7',
                         }}
                       >
                         <MissionIcon icon={mission.icon} size={20} strokeWidth={2.3} />
@@ -204,7 +268,7 @@ export const BriefView: React.FC<BriefViewProps> = ({
                             {mission.title}
                           </h3>
                           <span className="shrink-0 font-mono-hud text-[11px] px-2 py-0.5 bg-white/10 text-slate-200 uppercase">
-                            {room ? room.shortCode : 'NEW'}
+                            {kind === 'world' ? 'OSM' : room ? room.shortCode : 'FREE'}
                           </span>
                         </div>
 
@@ -234,13 +298,17 @@ export const BriefView: React.FC<BriefViewProps> = ({
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-mono-hud">
                       <span
-                        className={`px-2 py-0.5 uppercase ${
-                          mission.roomId
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 uppercase ${
+                          kind === 'world'
+                            ? 'bg-[#38d9c0]/18 text-[#38d9c0]'
+                            : kind === 'home'
                             ? 'bg-white/10 text-white'
                             : 'bg-amber-400/20 text-amber-300'
                         }`}
                       >
-                        {roomName}
+                        {kind === 'world' && <Globe size={11} />}
+                        {kind === 'unpinned' && <PinOff size={11} />}
+                        {locationLabel}
                       </span>
                       {mission.dueString && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-sky-400/15 text-sky-200">
@@ -257,8 +325,8 @@ export const BriefView: React.FC<BriefViewProps> = ({
                   </div>
 
                   {/* Card Footer */}
-                  <div className="px-4 py-3 bg-[#191f34] border-t border-white/8 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
+                  <div className="px-4 py-3 bg-[#191f34] border-t border-white/8 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         disabled={isBusy}
                         onClick={() => onComplete(mission)}
@@ -268,29 +336,51 @@ export const BriefView: React.FC<BriefViewProps> = ({
                         {isBusy ? 'SYNC...' : 'COMPLETE'}
                       </button>
 
-                      {mission.roomId ? (
+                      {kind !== 'unpinned' ? (
                         <button
                           onClick={() => onLocateOnMap(mission)}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white/8 hover:bg-white/15 text-slate-200 font-gta font-bold text-[14px] uppercase tracking-wider cursor-pointer"
                         >
-                          <MapPin size={13} className="text-[#38d9c0]" />
+                          {kind === 'world' ? (
+                            <Globe size={13} className="text-[#38d9c0]" />
+                          ) : (
+                            <MapPin size={13} className="text-[#f46ea7]" />
+                          )}
                           MAP
                         </button>
                       ) : (
                         !playerMode && (
-                          <button
-                            onClick={() => onPinUnassigned(mission)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#ffbe55]/20 hover:bg-[#ffbe55]/30 text-[#ffbe55] font-gta font-bold text-[14px] uppercase tracking-wider cursor-pointer"
-                          >
-                            <MapPin size={13} />
-                            PIN TO MAP
-                          </button>
+                          <>
+                            <button
+                              onClick={() => onPinToHome(mission)}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 bg-white/8 hover:bg-white/15 text-pink-200 font-gta font-bold text-[13.5px] uppercase tracking-wider cursor-pointer"
+                            >
+                              <Home size={12} />
+                              HOUSE
+                            </button>
+                            <button
+                              onClick={() => onPinToWorld(mission)}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 bg-[#38d9c0]/18 hover:bg-[#38d9c0]/28 text-[#38d9c0] font-gta font-bold text-[13.5px] uppercase tracking-wider cursor-pointer"
+                            >
+                              <Globe size={12} />
+                              OUTSIDE
+                            </button>
+                          </>
                         )
                       )}
                     </div>
 
                     {!playerMode && (
                       <div className="flex items-center gap-1">
+                        {kind !== 'unpinned' && (
+                          <button
+                            onClick={() => onUnpin(mission)}
+                            title="Unpin mission"
+                            className="p-1.5 text-slate-400 hover:text-amber-300 hover:bg-amber-400/15 cursor-pointer"
+                          >
+                            <PinOff size={14} />
+                          </button>
+                        )}
                         <button
                           onClick={() => onEdit(mission)}
                           title="Edit mission"

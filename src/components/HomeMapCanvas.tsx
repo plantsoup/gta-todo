@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Crosshair,
-  Inbox,
+  Globe,
   LocateFixed,
-  MapPin,
   Minus,
   Plus,
   Sparkles,
@@ -20,6 +19,7 @@ import { CameraFocus, Mission } from '../types/mission';
 import { findRoomAtPoint } from '../utils/roomMatcher';
 import { MissionPin } from './MissionPin';
 import { MissionTooltipCard } from './MissionTooltipCard';
+import { UnpinnedTray } from './UnpinnedTray';
 
 interface HomeMapCanvasProps {
   missions: Mission[];
@@ -31,6 +31,8 @@ interface HomeMapCanvasProps {
   customRoomNames?: Record<string, string>;
   playerMode: boolean;
   busyMissionId: string | null;
+  worldMissionCount: number;
+  onSwitchToWorld: () => void;
   onSelectMission: (id: string | null) => void;
   onChangeFocus: (focus: CameraFocus) => void;
   onDropNewPin: (roomId: string, x: number, y: number) => void;
@@ -39,7 +41,10 @@ interface HomeMapCanvasProps {
   onCompleteMission: (mission: Mission) => void;
   onEditMission: (mission: Mission) => void;
   onStartMoveMission: (mission: Mission) => void;
+  onStartMoveToWorld: (mission: Mission) => void;
+  onUnpinMission: (mission: Mission) => void;
   onDeleteMission: (mission: Mission) => void;
+  onCreateUnpinned: () => void;
 }
 
 interface ViewState {
@@ -58,6 +63,8 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
   customRoomNames,
   playerMode,
   busyMissionId,
+  worldMissionCount,
+  onSwitchToWorld,
   onSelectMission,
   onChangeFocus,
   onDropNewPin,
@@ -66,7 +73,10 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
   onCompleteMission,
   onEditMission,
   onStartMoveMission,
+  onStartMoveToWorld,
+  onUnpinMission,
   onDeleteMission,
+  onCreateUnpinned,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [containerSize, setContainerSize] = useState({ w: 1200, h: 760 });
@@ -75,7 +85,6 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
 
   const [hoveredRoomId, setHoveredRoomId] = useState<string | null>(null);
   const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
-  const [unassignedOpen, setUnassignedOpen] = useState(false);
 
   const isCompact = containerSize.w < 640;
 
@@ -501,12 +510,18 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
   );
 
   const pinnedMissions = useMemo(
-    () => activeMissions.filter((m) => m.roomId !== null && m.x !== undefined && m.y !== undefined),
+    () =>
+      activeMissions.filter(
+        (m) => !m.worldLocation && m.roomId !== null && m.x !== undefined && m.y !== undefined
+      ),
     [activeMissions]
   );
 
   const unassignedMissions = useMemo(
-    () => activeMissions.filter((m) => m.roomId === null || m.x === undefined || m.y === undefined),
+    () =>
+      activeMissions.filter(
+        (m) => !m.worldLocation && (m.roomId === null || m.x === undefined || m.y === undefined)
+      ),
     [activeMissions]
   );
 
@@ -1669,21 +1684,28 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
             onComplete={onCompleteMission}
             onEdit={onEditMission}
             onStartMove={onStartMoveMission}
+            onUnpin={onUnpinMission}
             onDelete={onDeleteMission}
             onClose={() => onSelectMission(null)}
           />
         </div>
       )}
 
-      {/* ================= FLOOR / ZONE SWITCHER PILLS ================= */}
+      {/* ================= FLOOR / ZONE & OUTSIDE (OSM) SWITCHER PILLS ================= */}
       <div
-        className="absolute top-2.5 left-2 right-2 sm:top-4 sm:left-4 sm:right-auto z-10 grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1 bg-[#151a2e]/92 backdrop-blur-md p-1 border border-white/12 shadow-lg"
+        className="absolute top-2.5 left-2 right-2 sm:top-4 sm:left-4 sm:right-auto z-10 flex items-center gap-1 bg-[#151a2e]/92 backdrop-blur-md p-1 border border-white/12 shadow-lg overflow-x-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {focusOrder.map((key) => {
           const preset = CAMERA_PRESETS[key];
           const isActive = activeFocus === key;
           const count = focusCounts[key];
+          const mobileLabel =
+            key === 'garage'
+              ? 'OFFICE'
+              : key === 'first'
+              ? '1ST'
+              : preset.shortLabel;
           return (
             <button
               key={key}
@@ -1691,13 +1713,13 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
                 onChangeFocus(key);
                 focusCameraOn(key, true);
               }}
-              className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-2 sm:py-1.5 font-gta font-extrabold text-[13.5px] sm:text-[14.5px] uppercase tracking-wider transition cursor-pointer whitespace-nowrap ${
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-2 sm:py-1.5 font-gta font-extrabold text-[13px] sm:text-[14.5px] uppercase tracking-wider transition cursor-pointer whitespace-nowrap ${
                 isActive
                   ? 'bg-[#f46ea7] text-[#151a2e]'
                   : 'text-slate-300 hover:text-white hover:bg-white/10'
               }`}
             >
-              <span>{preset.shortLabel}</span>
+              <span>{isCompact ? mobileLabel : preset.shortLabel}</span>
               {key !== 'overview' && count > 0 && (
                 <span
                   className={`font-mono-hud text-[10px] px-1 leading-tight ${
@@ -1712,73 +1734,38 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
             </button>
           );
         })}
+
+        {/* Divider + Switch to Outside OpenStreetMap */}
+        <div className="w-px h-5 bg-white/15 shrink-0 mx-0.5" />
+        <button
+          onClick={onSwitchToWorld}
+          title="Switch to Outside Missions (OpenStreetMap)"
+          className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-2 sm:py-1.5 font-gta font-extrabold text-[13px] sm:text-[14.5px] uppercase tracking-wider text-[#38d9c0] hover:bg-[#38d9c0]/18 transition cursor-pointer whitespace-nowrap"
+        >
+          <Globe size={13} />
+          <span>{isCompact ? 'OUTSIDE' : 'OUTSIDE (OSM)'}</span>
+          {worldMissionCount > 0 && (
+            <span className="font-mono-hud text-[10px] px-1 leading-tight bg-[#38d9c0]/20 text-[#38d9c0] font-bold">
+              {worldMissionCount}
+            </span>
+          )}
+        </button>
       </div>
 
-      {/* ================= BOTTOM-LEFT ROOM RADAR & UNASSIGNED INTEL TRAY ================= */}
+      {/* ================= BOTTOM-LEFT ROOM RADAR & UNPINNED MISSIONS TRAY ================= */}
       {!(isCompact && selectedMission) && (
         <div
           className="absolute bottom-2.5 left-2.5 sm:bottom-4 sm:left-4 z-10 flex flex-col items-start gap-2 max-w-[calc(100vw-74px)] sm:max-w-[330px]"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Unassigned Todoist Tasks Tray */}
-          {unassignedMissions.length > 0 && !playerMode && (
-            <div className="w-full">
-              {unassignedOpen && (
-                <div className="mb-2 bg-[#1a2037]/96 backdrop-blur-md border border-white/12 border-t-[3px] border-t-[#ffbe55] shadow-2xl max-h-60 overflow-y-auto">
-                  <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between">
-                    <span className="font-gta font-extrabold text-[15px] uppercase text-[#ffbe55] tracking-wider">
-                      UNPINNED TODOIST TASKS ({unassignedMissions.length})
-                    </span>
-                    <button
-                      onClick={() => setUnassignedOpen(false)}
-                      className="text-[11px] font-mono-hud text-slate-400 hover:text-white cursor-pointer"
-                    >
-                      HIDE
-                    </button>
-                  </div>
-                  <div className="divide-y divide-white/8">
-                    {unassignedMissions.map((task) => (
-                      <div
-                        key={task.id}
-                        className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-white/5"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[12.5px] font-medium text-white truncate">
-                            {task.title}
-                          </div>
-                          {task.projectName && (
-                            <div className="text-[10px] font-mono-hud text-slate-400">
-                              #{task.projectName}
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => {
-                            setUnassignedOpen(false);
-                            onStartMoveMission(task);
-                          }}
-                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 bg-[#f46ea7] hover:bg-[#ff7eb6] text-[#151a2e] font-gta font-extrabold text-[13px] uppercase cursor-pointer"
-                        >
-                          <MapPin size={12} />
-                          PIN
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <button
-                onClick={() => setUnassignedOpen((v) => !v)}
-                className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-[#1a2037]/92 hover:bg-[#222946] border border-[#ffbe55]/45 text-white shadow-lg transition cursor-pointer"
-              >
-                <Inbox size={14} className="text-[#ffbe55]" />
-                <span className="font-gta font-extrabold text-[14px] sm:text-[15px] uppercase tracking-wider">
-                  {unassignedMissions.length} UNPINNED
-                </span>
-              </button>
-            </div>
-          )}
+          <UnpinnedTray
+            unpinnedMissions={unassignedMissions}
+            playerMode={playerMode}
+            onComplete={onCompleteMission}
+            onPinToHome={onStartMoveMission}
+            onPinToWorld={onStartMoveToWorld}
+            onCreateUnpinned={onCreateUnpinned}
+          />
 
           {/* Live Room Radar / Touch Hint Strip */}
           <div className="flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-[#151a2e]/90 backdrop-blur-md border border-white/10 text-[11px] sm:text-xs shadow-lg">
@@ -1796,8 +1783,8 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
             ) : (
               <span className="font-mono-hud text-slate-300 truncate">
                 {isCompact
-                  ? `${pinnedMissions.length} MISSIONS · DRAG OR PINCH`
-                  : `${pinnedMissions.length} ACTIVE ON MAP · ${ROOMS.length} ZONES`}
+                  ? `${pinnedMissions.length} HOUSE · ${worldMissionCount} OUTSIDE`
+                  : `${pinnedMissions.length} HOUSE · ${worldMissionCount} OUTSIDE · ${ROOMS.length} ZONES`}
               </span>
             )}
           </div>

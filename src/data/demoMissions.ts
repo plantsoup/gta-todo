@@ -2,6 +2,12 @@ import { Mission } from '../types/mission';
 
 const today = new Date().toISOString().slice(0, 10);
 
+export const DEFAULT_HOME_COORDS = {
+  lat: 51.5074,
+  lng: -0.1278,
+  label: 'Home HQ',
+};
+
 export const INITIAL_DEMO_MISSIONS: Mission[] = [
   {
     id: 'demo-garage-1',
@@ -127,5 +133,58 @@ export const INITIAL_DEMO_MISSIONS: Mission[] = [
     dueString: 'Saturday',
     isCompleted: false,
     createdAt: new Date(Date.now() - 3600_000 * 10).toISOString(),
+  },
+  // Outside-the-house OpenStreetMap demo missions
+  {
+    id: 'demo-world-1',
+    title: 'Pick Up Coffee & Pastries',
+    description: 'Grab an iced Americano and two almond croissants on the way back to Home HQ.',
+    roomId: null,
+    worldLocation: {
+      lat: 51.5125,
+      lng: -0.1215,
+      placeName: 'Covent Garden Coffee Run',
+    },
+    hearts: 2,
+    priority: 3,
+    icon: 'coffee',
+    labels: ['outside'],
+    dueString: 'Today',
+    dueDate: today,
+    isCompleted: false,
+    createdAt: new Date(Date.now() - 3600_000 * 2).toISOString(),
+  },
+  {
+    id: 'demo-world-2',
+    title: 'Weekly Grocery Restock',
+    description: 'Milk, eggs, sourdough, oat milk, and fresh veggies for the week.',
+    roomId: null,
+    worldLocation: {
+      lat: 51.5038,
+      lng: -0.1362,
+      placeName: 'Local Supermarket',
+    },
+    hearts: 3,
+    priority: 3,
+    icon: 'shopping',
+    labels: ['outside', 'shopping'],
+    dueString: 'Tomorrow',
+    isCompleted: false,
+    createdAt: new Date(Date.now() - 3600_000 * 3).toISOString(),
+  },
+  // Unpinned general mission (no map pin until you want one!)
+  {
+    id: 'demo-unpinned-1',
+    title: 'Book Annual Dentist Checkup',
+    description: 'Quick phone call or online booking — no map pin required until scheduled.',
+    roomId: null,
+    worldLocation: null,
+    hearts: 1,
+    priority: 2,
+    icon: 'sparkles',
+    labels: [],
+    dueString: 'This week',
+    isCompleted: false,
+    createdAt: new Date(Date.now() - 3600_000 * 7).toISOString(),
   },
 ];

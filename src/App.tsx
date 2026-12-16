@@ -10,7 +10,8 @@ import {
 import { ProgressView } from './components/ProgressView';
 import { ShareModal } from './components/ShareModal';
 import { TodoistModal } from './components/TodoistModal';
-import { INITIAL_DEMO_MISSIONS } from './data/demoMissions';
+import { WorldMapCanvas } from './components/WorldMapCanvas';
+import { DEFAULT_HOME_COORDS, INITIAL_DEMO_MISSIONS } from './data/demoMissions';
 import { getRoomName, ROOM_BY_ID } from './data/floorplan';
 import {
   closeTodoistTask,
@@ -27,10 +28,14 @@ import {
   AppSettings,
   CameraFocus,
   CompletedLogEntry,
+  HomeBaseCoords,
   LocalPinOverride,
+  LocationKind,
+  MapMode,
   Mission,
   TodoistProject,
   TodoistSection,
+  WorldLocation,
 } from './types/mission';
 import { getNextPinSlot, mapTodoistTasksToMissions } from './utils/roomMatcher';
 import { decodeMissionPack } from './utils/sharePack';
@@ -49,6 +54,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   soundEnabled: true,
   playerMode: false,
   customRoomNames: {},
+  homeCoords: DEFAULT_HOME_COORDS,
+  worldMapStyle: 'vice',
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -59,6 +66,13 @@ function readJson<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function stripLocationLabels(labels: string[]): string[] {
+  return labels.filter((l) => {
+    const lower = l.toLowerCase();
+    return !ROOM_BY_ID[lower] && lower !== 'outside';
+  });
 }
 
 export default function App() {
@@ -80,6 +94,8 @@ export default function App() {
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
+      homeCoords: saved.homeCoords || DEFAULT_HOME_COORDS,
+      worldMapStyle: saved.worldMapStyle || 'vice',
       todoistToken: saved.todoistToken ?? envToken,
       appreciationName:
         initialSharedPack?.senderName || saved.appreciationName || DEFAULT_SETTINGS.appreciationName,
@@ -106,6 +122,7 @@ export default function App() {
   );
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('map');
+  const [mapMode, setMapMode] = useState<MapMode>('home');
   const [activeFocus, setActiveFocus] = useState<CameraFocus>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'ground' : 'overview'
   );
@@ -119,6 +136,8 @@ export default function App() {
     x: number;
     y: number;
   } | null>(null);
+  const [pendingWorldLoc, setPendingWorldLoc] = useState<WorldLocation | null>(null);
+  const [initialModalKind, setInitialModalKind] = useState<LocationKind | undefined>(undefined);
 
   // Modals
   const [missionModalOpen, setMissionModalOpen] = useState(false);
@@ -219,7 +238,7 @@ export default function App() {
     [pinOverrides, settings.customRoomNames, showToast]
   );
 
-  // Auto-sync on mount if token is already saved (and not in shared pack link)
+  // Auto-sync on mount if token is already saved
   const didInitSyncRef = useRef(false);
   useEffect(() => {
     if (didInitSyncRef.current) return;
@@ -253,6 +272,7 @@ export default function App() {
           setMissionModalOpen(false);
           setEditingMission(null);
           setPendingDropCoords(null);
+          setPendingWorldLoc(null);
         } else if (todoistModalOpen) {
           setTodoistModalOpen(false);
         } else if (shareModalOpen) {
@@ -278,21 +298,59 @@ export default function App() {
     [missions]
   );
 
+  const homeMissionCount = useMemo(
+    () =>
+      activeMissions.filter(
+        (m) => !m.worldLocation && m.roomId !== null && m.x !== undefined && m.y !== undefined
+      ).length,
+    [activeMissions]
+  );
+
+  const worldMissionCount = useMemo(
+    () => activeMissions.filter((m) => Boolean(m.worldLocation)).length,
+    [activeMissions]
+  );
+
   const totalHeartsEarned = useMemo(
     () => completedLog.reduce((sum, item) => sum + item.hearts, 0),
     [completedLog]
   );
 
-  // Drop new pin directly on map room
+  // Drop new pin directly on Home Floorplan
   const handleDropNewPin = (roomId: string, x: number, y: number) => {
     playPinDrop(settings.soundEnabled);
     setIsDropPinMode(false);
     setPendingDropCoords({ roomId, x, y });
+    setPendingWorldLoc(null);
+    setInitialModalKind('home');
     setEditingMission(null);
     setMissionModalOpen(true);
   };
 
-  // Finish moving / pinning an existing mission
+  // Drop new pin directly on Outside OpenStreetMap
+  const handleDropWorldPin = (location: WorldLocation) => {
+    playPinDrop(settings.soundEnabled);
+    setIsDropPinMode(false);
+    setPendingDropCoords(null);
+    setPendingWorldLoc(location);
+    setInitialModalKind('world');
+    setEditingMission(null);
+    setMissionModalOpen(true);
+  };
+
+  // Open Modal pre-set to Unpinned
+  const handleOpenCreateUnpinned = () => {
+    playUiTick(settings.soundEnabled);
+    setIsDropPinMode(false);
+    setMovingMission(null);
+    setPendingDropCoords(null);
+    setPendingWorldLoc(null);
+    setInitialModalKind('unpinned');
+    setEditingMission(null);
+    setMissionModalOpen(true);
+  };
+
+  // Finish moving / pinning an existing mission onto Home Floorplan
   const handleFinishMovePin = async (
     mission: Mission,
     roomId: string,
@@ -304,35 +362,28 @@ export default function App() {
 
     const nextOverride: LocalPinOverride = {
       ...(pinOverrides[mission.id] || {}),
+      mode: 'home',
       roomId,
       x,
       y,
+      worldLocation: null,
       hearts: mission.hearts,
       icon: mission.icon,
       appreciationNote: mission.appreciationNote,
     };
-
-    const updatedOverrides = {
-      ...pinOverrides,
-      [mission.id]: nextOverride,
-    };
-    setPinOverrides(updatedOverrides);
+    setPinOverrides((prev) => ({ ...prev, [mission.id]: nextOverride }));
 
     if (isTodoistLive && mission.todoistId) {
-      // Optimistically update in UI
       setTodoistMissions((prev) =>
-        prev.map((m) => (m.id === mission.id ? { ...m, roomId, x, y } : m))
+        prev.map((m) =>
+          m.id === mission.id ? { ...m, roomId, x, y, worldLocation: null } : m
+        )
       );
       setSelectedMissionId(mission.id);
-      showToast(
-        `Pinned to ${getRoomName(roomId, settings.customRoomNames)}`,
-        'success'
-      );
+      showToast(`Pinned to ${getRoomName(roomId, settings.customRoomNames)}`, 'success');
 
-      // Optionally update Todoist room label cleanly
       if (settings.autoTagRoomLabel) {
-        const otherLabels = mission.labels.filter((l) => !ROOM_BY_ID[l.toLowerCase()]);
-        const nextLabels = Array.from(new Set([...otherLabels, roomId]));
+        const nextLabels = Array.from(new Set([...stripLocationLabels(mission.labels), roomId]));
         try {
           await updateTodoistTask(settings.todoistToken, mission.todoistId, {
             labels: nextLabels,
@@ -341,43 +392,187 @@ export default function App() {
             prev.map((m) => (m.id === mission.id ? { ...m, labels: nextLabels } : m))
           );
         } catch {
-          // Local pin still saved even if label update fails
+          // keep local override
         }
       }
     } else {
       setLocalMissions((prev) =>
-        prev.map((m) => (m.id === mission.id ? { ...m, roomId, x, y } : m))
+        prev.map((m) =>
+          m.id === mission.id
+            ? { ...m, roomId, x, y, worldLocation: null, labels: [roomId] }
+            : m
+        )
       );
       setSelectedMissionId(mission.id);
-      showToast(
-        `Moved pin to ${getRoomName(roomId, settings.customRoomNames)}`,
-        'success'
-      );
+      showToast(`Pinned to ${getRoomName(roomId, settings.customRoomNames)}`, 'success');
     }
   };
 
-  // Submit Create or Edit Mission Modal
+  // Finish moving / pinning an existing mission onto Outside OpenStreetMap
+  const handleFinishMoveWorldPin = async (mission: Mission, location: WorldLocation) => {
+    playPinDrop(settings.soundEnabled);
+    setMovingMission(null);
+
+    const nextOverride: LocalPinOverride = {
+      ...(pinOverrides[mission.id] || {}),
+      mode: 'world',
+      roomId: null,
+      x: undefined,
+      y: undefined,
+      worldLocation: location,
+      hearts: mission.hearts,
+      icon: mission.icon,
+      appreciationNote: mission.appreciationNote,
+    };
+    setPinOverrides((prev) => ({ ...prev, [mission.id]: nextOverride }));
+
+    if (isTodoistLive && mission.todoistId) {
+      setTodoistMissions((prev) =>
+        prev.map((m) =>
+          m.id === mission.id
+            ? { ...m, roomId: null, x: undefined, y: undefined, worldLocation: location }
+            : m
+        )
+      );
+      setSelectedMissionId(mission.id);
+      showToast(`Pinned outside: ${location.placeName || 'OpenStreetMap'}`, 'success');
+
+      if (settings.autoTagRoomLabel) {
+        const nextLabels = Array.from(
+          new Set([...stripLocationLabels(mission.labels), 'outside'])
+        );
+        try {
+          await updateTodoistTask(settings.todoistToken, mission.todoistId, {
+            labels: nextLabels,
+          });
+          setTodoistMissions((prev) =>
+            prev.map((m) => (m.id === mission.id ? { ...m, labels: nextLabels } : m))
+          );
+        } catch {
+          // keep local override
+        }
+      }
+    } else {
+      setLocalMissions((prev) =>
+        prev.map((m) =>
+          m.id === mission.id
+            ? {
+                ...m,
+                roomId: null,
+                x: undefined,
+                y: undefined,
+                worldLocation: location,
+                labels: ['outside'],
+              }
+            : m
+        )
+      );
+      setSelectedMissionId(mission.id);
+      showToast(`Pinned outside: ${location.placeName || 'OpenStreetMap'}`, 'success');
+    }
+  };
+
+  // Unpin an existing mission (keeps it active in Unpinned tray & Brief)
+  const handleUnpinMission = async (mission: Mission) => {
+    playUiTick(settings.soundEnabled);
+    setSelectedMissionId(null);
+
+    const nextOverride: LocalPinOverride = {
+      ...(pinOverrides[mission.id] || {}),
+      mode: 'unpinned',
+      roomId: null,
+      x: undefined,
+      y: undefined,
+      worldLocation: null,
+      hearts: mission.hearts,
+      icon: mission.icon,
+      appreciationNote: mission.appreciationNote,
+    };
+    setPinOverrides((prev) => ({ ...prev, [mission.id]: nextOverride }));
+
+    if (isTodoistLive && mission.todoistId) {
+      const cleanedLabels = settings.autoTagRoomLabel
+        ? stripLocationLabels(mission.labels)
+        : mission.labels;
+
+      setTodoistMissions((prev) =>
+        prev.map((m) =>
+          m.id === mission.id
+            ? {
+                ...m,
+                roomId: null,
+                x: undefined,
+                y: undefined,
+                worldLocation: null,
+                labels: cleanedLabels,
+              }
+            : m
+        )
+      );
+      showToast('Mission unpinned — find it in Unpinned tray or Brief', 'info');
+
+      if (settings.autoTagRoomLabel) {
+        try {
+          await updateTodoistTask(settings.todoistToken, mission.todoistId, {
+            labels: cleanedLabels,
+          });
+        } catch {
+          // keep local unpin override
+        }
+      }
+    } else {
+      setLocalMissions((prev) =>
+        prev.map((m) =>
+          m.id === mission.id
+            ? {
+                ...m,
+                roomId: null,
+                x: undefined,
+                y: undefined,
+                worldLocation: null,
+                labels: stripLocationLabels(m.labels),
+              }
+            : m
+        )
+      );
+      showToast('Mission unpinned — find it in Unpinned tray or Brief', 'info');
+    }
+  };
+
+  // Submit Create or Edit Mission Modal (supports Home, Outside OSM, and Unpinned!)
   const handleSaveMission = async (values: MissionFormValues) => {
     setIsSavingModal(true);
     try {
-      const targetRoomId = values.roomId;
-      const countInRoom = activeMissions.filter((m) => m.roomId === targetRoomId).length;
-      const coords =
-        pendingDropCoords && pendingDropCoords.roomId === targetRoomId
-          ? { x: pendingDropCoords.x, y: pendingDropCoords.y }
-          : editingMission &&
-            editingMission.roomId === targetRoomId &&
-            editingMission.x !== undefined &&
-            editingMission.y !== undefined
-          ? { x: editingMission.x, y: editingMission.y }
-          : getNextPinSlot(targetRoomId, countInRoom);
+      const isHome = values.locationKind === 'home' && values.roomId !== null;
+      const isWorld = values.locationKind === 'world' && values.worldLocation !== null;
+
+      let coords: { x?: number; y?: number } = { x: undefined, y: undefined };
+      if (isHome && values.roomId) {
+        const countInRoom = activeMissions.filter((m) => m.roomId === values.roomId).length;
+        if (pendingDropCoords && pendingDropCoords.roomId === values.roomId) {
+          coords = { x: pendingDropCoords.x, y: pendingDropCoords.y };
+        } else if (
+          editingMission &&
+          editingMission.roomId === values.roomId &&
+          editingMission.x !== undefined &&
+          editingMission.y !== undefined
+        ) {
+          coords = { x: editingMission.x, y: editingMission.y };
+        } else {
+          coords = getNextPinSlot(values.roomId, countInRoom);
+        }
+      }
+
+      const locationTag = isHome && values.roomId ? values.roomId : isWorld ? 'outside' : null;
 
       if (editingMission) {
         // ---- UPDATE EXISTING MISSION ----
         const nextOverride: LocalPinOverride = {
-          roomId: targetRoomId,
+          mode: values.locationKind,
+          roomId: isHome ? values.roomId : null,
           x: coords.x,
           y: coords.y,
+          worldLocation: isWorld ? values.worldLocation : null,
           hearts: values.hearts,
           icon: values.icon,
           appreciationNote: values.appreciationNote || undefined,
@@ -385,10 +580,13 @@ export default function App() {
         setPinOverrides((prev) => ({ ...prev, [editingMission.id]: nextOverride }));
 
         if (isTodoistLive && editingMission.todoistId) {
-          const baseLabels = editingMission.labels.filter((l) => !ROOM_BY_ID[l.toLowerCase()]);
-          const nextLabels = settings.autoTagRoomLabel
-            ? Array.from(new Set([...baseLabels, targetRoomId]))
-            : editingMission.labels;
+          const baseLabels = stripLocationLabels(editingMission.labels);
+          const nextLabels =
+            settings.autoTagRoomLabel && locationTag
+              ? Array.from(new Set([...baseLabels, locationTag]))
+              : settings.autoTagRoomLabel
+              ? baseLabels
+              : editingMission.labels;
 
           await updateTodoistTask(settings.todoistToken, editingMission.todoistId, {
             content: values.title,
@@ -405,9 +603,10 @@ export default function App() {
                     ...m,
                     title: values.title,
                     description: values.description,
-                    roomId: targetRoomId,
+                    roomId: isHome ? values.roomId : null,
                     x: coords.x,
                     y: coords.y,
+                    worldLocation: isWorld ? values.worldLocation : null,
                     hearts: values.hearts,
                     priority: values.priority,
                     icon: values.icon,
@@ -427,14 +626,15 @@ export default function App() {
                     ...m,
                     title: values.title,
                     description: values.description,
-                    roomId: targetRoomId,
+                    roomId: isHome ? values.roomId : null,
                     x: coords.x,
                     y: coords.y,
+                    worldLocation: isWorld ? values.worldLocation : null,
                     hearts: values.hearts,
                     priority: values.priority,
                     icon: values.icon,
                     dueString: values.dueString || undefined,
-                    labels: [targetRoomId],
+                    labels: locationTag ? [locationTag] : [],
                     appreciationNote: values.appreciationNote || undefined,
                   }
                 : m
@@ -445,7 +645,7 @@ export default function App() {
       } else {
         // ---- CREATE NEW MISSION ----
         if (isTodoistLive) {
-          const labels = settings.autoTagRoomLabel ? [targetRoomId] : [];
+          const labels = settings.autoTagRoomLabel && locationTag ? [locationTag] : [];
           const created = await createTodoistTask(settings.todoistToken, {
             content: values.title,
             description: values.description,
@@ -456,15 +656,16 @@ export default function App() {
           });
 
           const nextOverride: LocalPinOverride = {
-            roomId: targetRoomId,
+            mode: values.locationKind,
+            roomId: isHome ? values.roomId : null,
             x: coords.x,
             y: coords.y,
+            worldLocation: isWorld ? values.worldLocation : null,
             hearts: values.hearts,
             icon: values.icon,
             appreciationNote: values.appreciationNote || undefined,
           };
-          const updatedOverrides = { ...pinOverrides, [created.id]: nextOverride };
-          setPinOverrides(updatedOverrides);
+          setPinOverrides((prev) => ({ ...prev, [created.id]: nextOverride }));
 
           const projectName = projects.find((p) => p.id === created.project_id)?.name;
           const newMission: Mission = {
@@ -475,9 +676,10 @@ export default function App() {
             projectName,
             title: created.content,
             description: created.description || values.description,
-            roomId: targetRoomId,
+            roomId: isHome ? values.roomId : null,
             x: coords.x,
             y: coords.y,
+            worldLocation: isWorld ? values.worldLocation : null,
             hearts: values.hearts,
             priority: values.priority,
             icon: values.icon,
@@ -490,32 +692,46 @@ export default function App() {
           };
 
           setTodoistMissions((prev) => [newMission, ...prev]);
-          setSelectedMissionId(newMission.id);
+          if (isWorld) setMapMode('world');
+          else if (isHome) setMapMode('home');
+          setSelectedMissionId(values.locationKind === 'unpinned' ? null : newMission.id);
           playPinDrop(settings.soundEnabled);
-          showToast('Mission created & synced to Todoist!', 'success');
+          showToast(
+            values.locationKind === 'unpinned'
+              ? 'Unpinned mission synced to Todoist!'
+              : 'Mission created & synced to Todoist!',
+            'success'
+          );
         } else {
           const id = `local-${Date.now()}`;
           const newMission: Mission = {
             id,
             title: values.title,
             description: values.description,
-            roomId: targetRoomId,
+            roomId: isHome ? values.roomId : null,
             x: coords.x,
             y: coords.y,
+            worldLocation: isWorld ? values.worldLocation : null,
             hearts: values.hearts,
             priority: values.priority,
             icon: values.icon,
-            labels: [targetRoomId],
+            labels: locationTag ? [locationTag] : [],
             dueString: values.dueString || undefined,
             isCompleted: false,
             createdAt: new Date().toISOString(),
             appreciationNote: values.appreciationNote || undefined,
           };
           setLocalMissions((prev) => [newMission, ...prev]);
-          setSelectedMissionId(id);
+          if (isWorld) setMapMode('world');
+          else if (isHome) setMapMode('home');
+          setSelectedMissionId(values.locationKind === 'unpinned' ? null : id);
           playPinDrop(settings.soundEnabled);
           showToast(
-            `Mission pinned to ${getRoomName(targetRoomId, settings.customRoomNames)}`,
+            values.locationKind === 'unpinned'
+              ? 'Added unpinned mission'
+              : isWorld
+              ? `Pinned outside: ${values.worldLocation?.placeName || 'OpenStreetMap'}`
+              : `Mission pinned to ${getRoomName(values.roomId, settings.customRoomNames)}`,
             'success'
           );
         }
@@ -524,6 +740,8 @@ export default function App() {
       setMissionModalOpen(false);
       setEditingMission(null);
       setPendingDropCoords(null);
+      setPendingWorldLoc(null);
+      setInitialModalKind(undefined);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not save mission', 'error');
     } finally {
@@ -556,6 +774,7 @@ export default function App() {
           todoistId: mission.todoistId,
           title: mission.title,
           roomId: mission.roomId,
+          placeName: mission.worldLocation?.placeName,
           hearts: mission.hearts,
           completedAt: new Date().toISOString(),
         },
@@ -588,7 +807,13 @@ export default function App() {
         setCompletedLog((prev) =>
           prev.filter((e) => !(e.id === entry.id && e.completedAt === entry.completedAt))
         );
-        await syncFromTodoist(settings.todoistToken, settings.selectedProjectId, undefined, undefined, true);
+        await syncFromTodoist(
+          settings.todoistToken,
+          settings.selectedProjectId,
+          undefined,
+          undefined,
+          true
+        );
         showToast('Reopened task in Todoist', 'success');
       } else {
         setLocalMissions((prev) => {
@@ -598,18 +823,22 @@ export default function App() {
               m.id === entry.id ? { ...m, isCompleted: false, completedAt: undefined } : m
             );
           }
-          const slot = entry.roomId ? getNextPinSlot(entry.roomId, 0) : { x: 350, y: 420 };
+          const slot = entry.roomId ? getNextPinSlot(entry.roomId, 0) : undefined;
           return [
             {
               id: entry.id,
               title: entry.title,
               description: '',
               roomId: entry.roomId,
-              x: slot.x,
-              y: slot.y,
+              x: slot?.x,
+              y: slot?.y,
+              worldLocation: null,
               hearts: entry.hearts,
               priority: 2,
-              icon: entry.roomId && ROOM_BY_ID[entry.roomId] ? ROOM_BY_ID[entry.roomId].defaultIcon : 'sparkles',
+              icon:
+                entry.roomId && ROOM_BY_ID[entry.roomId]
+                  ? ROOM_BY_ID[entry.roomId].defaultIcon
+                  : 'sparkles',
               labels: entry.roomId ? [entry.roomId] : [],
               isCompleted: false,
               createdAt: new Date().toISOString(),
@@ -620,7 +849,7 @@ export default function App() {
         setCompletedLog((prev) =>
           prev.filter((e) => !(e.id === entry.id && e.completedAt === entry.completedAt))
         );
-        showToast('Mission restored to map', 'info');
+        showToast('Mission restored', 'info');
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not reopen task', 'error');
@@ -647,18 +876,46 @@ export default function App() {
     }
   };
 
-  // Locate a mission from Brief tab directly onto Map & focus its floor!
+  // Locate a mission from Brief tab directly onto Home Map or OpenStreetMap!
   const handleLocateOnMap = (mission: Mission) => {
     playUiTick(settings.soundEnabled);
     setActiveTab('map');
     setSelectedMissionId(mission.id);
+    if (mission.worldLocation) {
+      setMapMode('world');
+      return;
+    }
+    setMapMode('home');
     if (mission.roomId && ROOM_BY_ID[mission.roomId]) {
       const floor = ROOM_BY_ID[mission.roomId].floor;
-      if (floor === 'detached') setActiveFocus('garage');
+      if (floor === 'detached' || floor === 'exterior') setActiveFocus('garage');
       else if (floor === 'first') setActiveFocus('first');
       else if (floor === 'ground') setActiveFocus('ground');
       else setActiveFocus('overview');
     }
+  };
+
+  const handleStartPinToHome = (mission: Mission) => {
+    playUiTick(settings.soundEnabled);
+    setActiveTab('map');
+    setMapMode('home');
+    setSelectedMissionId(null);
+    setIsDropPinMode(false);
+    setMovingMission(mission);
+  };
+
+  const handleStartPinToWorld = (mission: Mission) => {
+    playUiTick(settings.soundEnabled);
+    setActiveTab('map');
+    setMapMode('world');
+    setSelectedMissionId(null);
+    setIsDropPinMode(false);
+    setMovingMission(mission);
+  };
+
+  const handleUpdateHomeCoords = (coords: HomeBaseCoords) => {
+    setSettings((prev) => ({ ...prev, homeCoords: coords }));
+    showToast(`Home HQ set to ${coords.label}`, 'success');
   };
 
   return (
@@ -687,6 +944,8 @@ export default function App() {
         onOpenNewMission={() => {
           playUiTick(settings.soundEnabled);
           setPendingDropCoords(null);
+          setPendingWorldLoc(null);
+          setInitialModalKind(mapMode === 'world' ? 'world' : 'home');
           setEditingMission(null);
           setMissionModalOpen(true);
         }}
@@ -717,7 +976,7 @@ export default function App() {
 
       {/* Main Content Stage */}
       <main className="relative flex-1 min-h-0">
-        {activeTab === 'map' && (
+        {activeTab === 'map' && mapMode === 'home' && (
           <HomeMapCanvas
             missions={missions}
             selectedMissionId={selectedMissionId}
@@ -728,6 +987,13 @@ export default function App() {
             customRoomNames={settings.customRoomNames}
             playerMode={settings.playerMode}
             busyMissionId={busyMissionId}
+            worldMissionCount={worldMissionCount}
+            onSwitchToWorld={() => {
+              playUiTick(settings.soundEnabled);
+              setSelectedMissionId(null);
+              setIsDropPinMode(false);
+              setMapMode('world');
+            }}
             onSelectMission={(id) => {
               if (id) playUiTick(settings.soundEnabled);
               setSelectedMissionId(id);
@@ -746,15 +1012,65 @@ export default function App() {
             onEditMission={(m) => {
               setEditingMission(m);
               setPendingDropCoords(null);
+              setPendingWorldLoc(null);
               setMissionModalOpen(true);
             }}
-            onStartMoveMission={(m) => {
+            onStartMoveMission={handleStartPinToHome}
+            onStartMoveToWorld={handleStartPinToWorld}
+            onUnpinMission={handleUnpinMission}
+            onDeleteMission={handleDeleteMission}
+            onCreateUnpinned={handleOpenCreateUnpinned}
+          />
+        )}
+
+        {activeTab === 'map' && mapMode === 'world' && (
+          <WorldMapCanvas
+            missions={missions}
+            selectedMissionId={selectedMissionId}
+            homeCoords={settings.homeCoords}
+            worldMapStyle={settings.worldMapStyle}
+            isDropPinMode={isDropPinMode}
+            movingMission={movingMission}
+            appreciationName={settings.appreciationName}
+            customRoomNames={settings.customRoomNames}
+            playerMode={settings.playerMode}
+            busyMissionId={busyMissionId}
+            homeMissionCount={homeMissionCount}
+            onSwitchToHome={() => {
               playUiTick(settings.soundEnabled);
               setSelectedMissionId(null);
               setIsDropPinMode(false);
-              setMovingMission(m);
+              setMapMode('home');
             }}
+            onSelectMission={(id) => {
+              if (id) playUiTick(settings.soundEnabled);
+              setSelectedMissionId(id);
+            }}
+            onDropWorldPin={handleDropWorldPin}
+            onFinishMoveWorldPin={handleFinishMoveWorldPin}
+            onCancelTargeting={() => {
+              setIsDropPinMode(false);
+              setMovingMission(null);
+            }}
+            onCompleteMission={handleCompleteMission}
+            onEditMission={(m) => {
+              setEditingMission(m);
+              setPendingDropCoords(null);
+              setPendingWorldLoc(null);
+              setMissionModalOpen(true);
+            }}
+            onStartMoveToHome={handleStartPinToHome}
+            onStartMoveToWorld={handleStartPinToWorld}
+            onUnpinMission={handleUnpinMission}
             onDeleteMission={handleDeleteMission}
+            onCreateUnpinned={handleOpenCreateUnpinned}
+            onUpdateHomeCoords={handleUpdateHomeCoords}
+            onToggleWorldMapStyle={() =>
+              setSettings((prev) => ({
+                ...prev,
+                worldMapStyle: prev.worldMapStyle === 'vice' ? 'classic' : 'vice',
+              }))
+            }
           />
         )}
 
@@ -766,23 +1082,25 @@ export default function App() {
             playerMode={settings.playerMode}
             busyMissionId={busyMissionId}
             onLocateOnMap={handleLocateOnMap}
-            onPinUnassigned={(m) => {
-              setActiveTab('map');
-              setSelectedMissionId(null);
-              setMovingMission(m);
-            }}
+            onPinToHome={handleStartPinToHome}
+            onPinToWorld={handleStartPinToWorld}
+            onUnpin={handleUnpinMission}
             onComplete={handleCompleteMission}
             onEdit={(m) => {
               setEditingMission(m);
               setPendingDropCoords(null);
+              setPendingWorldLoc(null);
               setMissionModalOpen(true);
             }}
             onDelete={handleDeleteMission}
             onCreateNew={() => {
               setEditingMission(null);
               setPendingDropCoords(null);
+              setPendingWorldLoc(null);
+              setInitialModalKind('home');
               setMissionModalOpen(true);
             }}
+            onCreateUnpinned={handleOpenCreateUnpinned}
           />
         )}
 
@@ -813,7 +1131,10 @@ export default function App() {
       <MissionModal
         isOpen={missionModalOpen}
         editingMission={editingMission}
+        initialLocationKind={initialModalKind}
         initialRoomId={pendingDropCoords?.roomId}
+        initialWorldLocation={pendingWorldLoc}
+        homeCoords={settings.homeCoords}
         projects={projects}
         defaultProjectId={settings.selectedProjectId}
         isTodoistConnected={isTodoistLive}
@@ -824,6 +1145,8 @@ export default function App() {
           setMissionModalOpen(false);
           setEditingMission(null);
           setPendingDropCoords(null);
+          setPendingWorldLoc(null);
+          setInitialModalKind(undefined);
         }}
         onSubmit={handleSaveMission}
       />
@@ -882,7 +1205,7 @@ export default function App() {
         onResetDemo={() => {
           setLocalMissions(INITIAL_DEMO_MISSIONS);
           setSelectedMissionId(null);
-          showToast('Demo home missions restored', 'info');
+          showToast('Demo missions restored', 'info');
         }}
       />
 
@@ -909,9 +1232,9 @@ export default function App() {
 
       {/* Subtle GTA Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 bg-[#1b2136]/96 border border-white/15 shadow-2xl flex items-center gap-2.5 animate-pin-drop">
+        <div className="fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-[600] px-4 py-2.5 bg-[#1b2136]/96 border border-white/15 shadow-2xl flex items-center gap-2.5 animate-pin-drop">
           <span
-            className="w-2 h-2 rounded-full"
+            className="w-2 h-2 rounded-full shrink-0"
             style={{
               backgroundColor:
                 toast.tone === 'error'

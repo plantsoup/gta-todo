@@ -3,13 +3,16 @@ import {
   Calendar,
   Check,
   ExternalLink,
+  Globe,
   Heart,
   Move,
   Pencil,
+  PinOff,
   Trash2,
   X,
 } from 'lucide-react';
 import { getRoomName, ROOM_BY_ID } from '../data/floorplan';
+import { getOsmExternalUrl } from '../services/osm';
 import { Mission } from '../types/mission';
 
 interface MissionTooltipCardProps {
@@ -22,6 +25,7 @@ interface MissionTooltipCardProps {
   onComplete: (mission: Mission) => void;
   onEdit: (mission: Mission) => void;
   onStartMove: (mission: Mission) => void;
+  onUnpin: (mission: Mission) => void;
   onDelete: (mission: Mission) => void;
   onClose: () => void;
 }
@@ -43,12 +47,16 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
   onComplete,
   onEdit,
   onStartMove,
+  onUnpin,
   onDelete,
   onClose,
 }) => {
+  const isWorld = Boolean(mission.worldLocation);
   const room = mission.roomId ? ROOM_BY_ID[mission.roomId] : undefined;
-  const roomName = getRoomName(mission.roomId, customRoomNames);
-  const badgeCode = room?.shortCode || 'HQ';
+  const locationLabel = isWorld
+    ? mission.worldLocation?.placeName || 'Outside Location'
+    : getRoomName(mission.roomId, customRoomNames);
+  const badgeCode = isWorld ? 'OSM' : room?.shortCode || 'HQ';
   const priorityInfo = PRIORITY_META[mission.priority];
   const isUrgent = mission.priority === 4;
 
@@ -58,26 +66,30 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
   return (
     <div
       className={`${
-        fullWidth ? 'w-full' : 'w-[364px] max-w-[calc(100vw-24px)]'
+        fullWidth ? 'w-full' : 'w-[372px] max-w-[calc(100vw-24px)]'
       } bg-[#20263f]/97 backdrop-blur-md shadow-[0_22px_50px_rgba(9,13,28,0.68)] border border-white/10 overflow-hidden text-left animate-pin-drop`}
       onClick={(e) => e.stopPropagation()}
     >
-      {/* Signature Send Him GTA Missions 3px neon-pink / gold top stripe */}
+      {/* Signature GTA top stripe */}
       <div
         className="h-[3.5px] w-full"
         style={{
           background: isUrgent
             ? 'linear-gradient(90deg, #ffbe55 0%, #f46ea7 100%)'
+            : isWorld
+            ? 'linear-gradient(90deg, #38d9c0 0%, #f46ea7 100%)'
             : 'linear-gradient(90deg, #f46ea7 0%, #ff8fc1 100%)',
         }}
       />
 
       <div className="p-4">
-        {/* Header row: Pink square code badge + condensed GTA ALL-CAPS title + close */}
+        {/* Header row */}
         <div className="flex items-start gap-3">
           <div
-            className="w-10 h-10 shrink-0 flex items-center justify-center font-gta font-extrabold text-xl text-[#171c2f] shadow-inner"
-            style={{ backgroundColor: isUrgent ? '#ffbe55' : '#f46ea7' }}
+            className="w-10 h-10 shrink-0 flex items-center justify-center font-gta font-extrabold text-lg text-[#171c2f] shadow-inner"
+            style={{
+              backgroundColor: isUrgent ? '#ffbe55' : isWorld ? '#38d9c0' : '#f46ea7',
+            }}
           >
             {badgeCode}
           </div>
@@ -115,8 +127,13 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
 
         {/* Meta tags row */}
         <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-mono-hud">
-          <span className="px-2 py-0.5 bg-white/10 text-white uppercase tracking-wider">
-            {roomName}
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 uppercase tracking-wider ${
+              isWorld ? 'bg-[#38d9c0]/18 text-[#38d9c0]' : 'bg-white/10 text-white'
+            }`}
+          >
+            {isWorld && <Globe size={11} />}
+            <span className="max-w-[180px] truncate">{locationLabel}</span>
           </span>
           <span
             className="px-2 py-0.5 uppercase font-semibold"
@@ -155,7 +172,7 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
         )}
 
         {/* Primary Action Row */}
-        <div className="mt-4 pt-3 border-t border-white/10 flex items-center gap-2">
+        <div className="mt-4 pt-3 border-t border-white/10 flex items-center gap-1.5">
           <button
             disabled={isBusy}
             onClick={() => onComplete(mission)}
@@ -172,15 +189,36 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
                 onClick={() => onStartMove(mission)}
                 className="p-2.5 bg-white/8 hover:bg-white/16 text-slate-200 hover:text-white transition cursor-pointer"
               >
-                <Move size={15} />
+                <Move size={14} />
+              </button>
+              <button
+                title="Unpin mission (keep active without map pin)"
+                onClick={() => onUnpin(mission)}
+                className="p-2.5 bg-white/8 hover:bg-amber-400/25 text-slate-200 hover:text-amber-200 transition cursor-pointer"
+              >
+                <PinOff size={14} />
               </button>
               <button
                 title="Edit mission"
                 onClick={() => onEdit(mission)}
                 className="p-2.5 bg-white/8 hover:bg-white/16 text-slate-200 hover:text-white transition cursor-pointer"
               >
-                <Pencil size={15} />
+                <Pencil size={14} />
               </button>
+              {isWorld && mission.worldLocation && (
+                <a
+                  href={getOsmExternalUrl(
+                    mission.worldLocation.lat,
+                    mission.worldLocation.lng
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open in OpenStreetMap"
+                  className="p-2.5 bg-white/8 hover:bg-white/16 text-[#38d9c0] hover:text-white transition"
+                >
+                  <Globe size={14} />
+                </a>
+              )}
               {mission.todoistUrl && (
                 <a
                   href={mission.todoistUrl}
@@ -189,7 +227,7 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
                   title="Open in Todoist"
                   className="p-2.5 bg-white/8 hover:bg-white/16 text-slate-200 hover:text-white transition"
                 >
-                  <ExternalLink size={15} />
+                  <ExternalLink size={14} />
                 </a>
               )}
               <button
@@ -197,7 +235,7 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
                 onClick={() => onDelete(mission)}
                 className="p-2.5 bg-white/8 hover:bg-rose-500/30 text-slate-300 hover:text-rose-200 transition cursor-pointer"
               >
-                <Trash2 size={15} />
+                <Trash2 size={14} />
               </button>
             </div>
           )}

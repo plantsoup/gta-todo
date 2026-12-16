@@ -57,22 +57,53 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   const completionPct =
     totalTracked === 0 ? 100 : Math.round((completedLog.length / totalTracked) * 100);
 
-  // Per-room breakdown
+  // Per-room + Outside / Unpinned breakdown
   const roomStats = useMemo(() => {
-    return ROOMS.map((room) => {
+    const house = ROOMS.map((room) => {
       const active = activeMissions.filter((m) => m.roomId === room.id).length;
       const done = completedLog.filter((e) => e.roomId === room.id).length;
       const total = active + done;
       const pct = total === 0 ? 100 : Math.round((done / total) * 100);
       return {
-        room,
+        id: room.id,
+        shortCode: room.shortCode,
         name: getRoomName(room.id, customRoomNames),
         active,
         done,
         total,
         pct,
       };
-    }).sort((a, b) => b.active - a.active || b.done - a.done);
+    });
+
+    const outsideActive = activeMissions.filter((m) => Boolean(m.worldLocation)).length;
+    const outsideDone = completedLog.filter((e) => !e.roomId && Boolean(e.placeName)).length;
+    const outsideTotal = outsideActive + outsideDone;
+
+    const unpinnedActive = activeMissions.filter((m) => !m.roomId && !m.worldLocation).length;
+    const unpinnedDone = completedLog.filter((e) => !e.roomId && !e.placeName).length;
+    const unpinnedTotal = unpinnedActive + unpinnedDone;
+
+    return [
+      {
+        id: 'world-osm',
+        shortCode: 'OSM',
+        name: 'Outside (OpenStreetMap)',
+        active: outsideActive,
+        done: outsideDone,
+        total: outsideTotal,
+        pct: outsideTotal === 0 ? 100 : Math.round((outsideDone / outsideTotal) * 100),
+      },
+      {
+        id: 'unpinned',
+        shortCode: 'FREE',
+        name: 'Unpinned Missions',
+        active: unpinnedActive,
+        done: unpinnedDone,
+        total: unpinnedTotal,
+        pct: unpinnedTotal === 0 ? 100 : Math.round((unpinnedDone / unpinnedTotal) * 100),
+      },
+      ...house,
+    ].sort((a, b) => b.active - a.active || b.done - a.done);
   }, [activeMissions, completedLog, customRoomNames]);
 
   return (
@@ -170,12 +201,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               ZONE CLEARANCE BREAKDOWN
             </h2>
             <div className="space-y-3">
-              {roomStats.map(({ room, name, active, done, total, pct }) => (
-                <div key={room.id} className="space-y-1">
+              {roomStats.map(({ id, shortCode, name, active, done, total, pct }) => (
+                <div key={id} className="space-y-1">
                   <div className="flex items-center justify-between text-xs font-mono-hud">
                     <div className="flex items-center gap-2">
-                      <span className="w-6 h-5 inline-flex items-center justify-center bg-white/10 text-[#f46ea7] font-bold text-[10px]">
-                        {room.shortCode}
+                      <span className="w-8 h-5 inline-flex items-center justify-center bg-white/10 text-[#f46ea7] font-bold text-[10px]">
+                        {shortCode}
                       </span>
                       <span className="text-white font-semibold uppercase">{name}</span>
                     </div>
@@ -247,7 +278,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         <span className="text-[#f46ea7] font-bold">
                           +{'♥'.repeat(entry.hearts)}
                         </span>
-                        <span>{getRoomName(entry.roomId, customRoomNames)}</span>
+                        <span>
+                          {entry.placeName ||
+                            (entry.roomId
+                              ? getRoomName(entry.roomId, customRoomNames)
+                              : 'Unpinned')}
+                        </span>
                       </div>
                     </div>
                     <button
