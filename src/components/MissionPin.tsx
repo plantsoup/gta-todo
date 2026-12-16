@@ -50,6 +50,9 @@ export const MissionPin: React.FC<MissionPinProps> = ({
         transform={`scale(${pinScale})`}
         style={{ transition: 'transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)' }}
       >
+        {/* Generous invisible touch hit target for effortless mobile tapping */}
+        <circle cx={0} cy={-8} r={26} fill="transparent" />
+
         {/* Ground shadow */}
         <ellipse cx={0} cy={14} rx={11} ry={4.2} fill="rgba(16, 22, 42, 0.38)" />
 

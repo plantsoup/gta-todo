@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BriefView } from './components/BriefView';
 import { HomeMapCanvas } from './components/HomeMapCanvas';
-import { HudHeader } from './components/HudHeader';
+import { HudHeader, MobileBottomNav } from './components/HudHeader';
 import { MissionFormValues, MissionModal } from './components/MissionModal';
 import {
   MissionPassedOverlay,
@@ -106,7 +106,9 @@ export default function App() {
   );
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('map');
-  const [activeFocus, setActiveFocus] = useState<CameraFocus>('overview');
+  const [activeFocus, setActiveFocus] = useState<CameraFocus>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'ground' : 'overview'
+  );
   const [selectedMissionId, setSelectedMissionId] = useState<string | null>(null);
 
   // Interactive modes
@@ -660,7 +662,7 @@ export default function App() {
   };
 
   return (
-    <div className="w-screen h-screen flex flex-col overflow-hidden bg-[#151a2e]">
+    <div className="w-full max-w-full h-[100dvh] flex flex-col overflow-hidden bg-[#151a2e]">
       <HudHeader
         activeTab={activeTab}
         onChangeTab={(tab) => {
@@ -794,6 +796,18 @@ export default function App() {
           />
         )}
       </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <MobileBottomNav
+        activeTab={activeTab}
+        activeCount={activeMissions.length}
+        onChangeTab={(tab) => {
+          playUiTick(settings.soundEnabled);
+          setActiveTab(tab);
+          setIsDropPinMode(false);
+          setMovingMission(null);
+        }}
+      />
 
       {/* Modals */}
       <MissionModal

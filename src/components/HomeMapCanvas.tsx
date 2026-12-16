@@ -77,7 +77,9 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
   const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
   const [unassignedOpen, setUnassignedOpen] = useState(false);
 
-  // Panning refs
+  const isCompact = containerSize.w < 640;
+
+  // Panning refs (mouse)
   const dragRef = useRef<{
     active: boolean;
     moved: boolean;
@@ -92,6 +94,31 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
     startClientY: 0,
     startViewX: 0,
     startViewY: 0,
+  });
+
+  // Multi-touch pan & pinch-to-zoom ref (mobile / tablet)
+  const touchRef = useRef<{
+    mode: 'none' | 'pan' | 'pinch';
+    moved: boolean;
+    startX: number;
+    startY: number;
+    startViewX: number;
+    startViewY: number;
+    startScale: number;
+    startDist: number;
+    startMidX: number;
+    startMidY: number;
+  }>({
+    mode: 'none',
+    moved: false,
+    startX: 0,
+    startY: 0,
+    startViewX: 0,
+    startViewY: 0,
+    startScale: 1,
+    startDist: 0,
+    startMidX: 0,
+    startMidY: 0,
   });
 
   const isTargeting = isDropPinMode || Boolean(movingMission);
@@ -109,50 +136,76 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  // Compute the baseline overview scale (= minimum allowed zoom level)
-  const { baseScale, minScale } = useMemo(() => {
-    const fitScale = Math.min(
-      (containerSize.w - 64) / MAP_WIDTH,
-      (containerSize.h - 92) / MAP_HEIGHT
-    );
-    const base = Math.max(0.45, Math.min(1.12, fitScale));
-    const overviewScale = Math.min(2.6, Math.max(0.45, base * CAMERA_PRESETS.overview.zoom));
-    return { baseScale: base, minScale: overviewScale };
-  }, [containerSize.w, containerSize.h]);
+  // Compute exact fit transform for any bounding box inside the current viewport
+  const computeFitForBounds = useCallback(
+    (bounds: { x: number; y: number; w: number; h: number }): ViewState => {
+      const compact = containerSize.w < 640;
+      const padX = compact ? 14 : 44;
+      const padTop = compact ? 64 : 58;
+      const padBottom = compact ? 52 : 42;
+
+      const availW = Math.max(120, containerSize.w - padX * 2);
+      const availH = Math.max(120, containerSize.h - padTop - padBottom);
+      const scale = Math.min(2.6, Math.min(availW / bounds.w, availH / bounds.h));
+
+      const cx = bounds.x + bounds.w / 2;
+      const cy = bounds.y + bounds.h / 2;
+      const centerX = containerSize.w / 2;
+      const centerY = padTop + availH / 2;
+
+      return {
+        scale,
+        x: centerX - cx * scale,
+        y: centerY - cy * scale,
+      };
+    },
+    [containerSize.w, containerSize.h]
+  );
+
+  // Minimum allowed zoom = exact overview (ALL) scale for this viewport
+  const overviewFit = useMemo(
+    () => computeFitForBounds(CAMERA_PRESETS.overview.bounds),
+    [computeFitForBounds]
+  );
+  const minScale = overviewFit.scale;
 
   // Clamp camera transform so you can never zoom out past overview or pan off into empty blue void
   const clampView = useCallback(
     (nextX: number, nextY: number, nextScale: number): ViewState => {
       const clampedScale = Math.min(2.8, Math.max(minScale, nextScale));
 
-      const contentLeft = 36;
-      const contentRight = 1332;
-      const contentTop = 22;
-      const contentBottom = 880;
-      const padX = 36;
-      const padY = 48;
+      const contentLeft = 26;
+      const contentRight = 1342;
+      const contentTop = 18;
+      const contentBottom = 886;
+      const compact = containerSize.w < 640;
+      const padX = compact ? 14 : 36;
+      const padTop = compact ? 64 : 48;
+      const padBottom = compact ? 52 : 42;
 
       const scaledW = (contentRight - contentLeft) * clampedScale;
       const scaledH = (contentBottom - contentTop) * clampedScale;
+      const availW = containerSize.w - padX * 2;
+      const availH = containerSize.h - padTop - padBottom;
 
       let x = nextX;
       let y = nextY;
 
-      if (scaledW + padX * 2 <= containerSize.w) {
-        const overviewPreset = CAMERA_PRESETS.overview;
-        x = containerSize.w / 2 - overviewPreset.cx * clampedScale;
+      if (scaledW <= availW) {
+        const cx = (contentLeft + contentRight) / 2;
+        x = containerSize.w / 2 - cx * clampedScale;
       } else {
         const maxX = padX - contentLeft * clampedScale;
         const minX = containerSize.w - padX - contentRight * clampedScale;
         x = Math.min(maxX, Math.max(minX, nextX));
       }
 
-      if (scaledH + padY * 2 <= containerSize.h) {
-        const overviewPreset = CAMERA_PRESETS.overview;
-        y = containerSize.h / 2 - overviewPreset.cy * clampedScale + 14;
+      if (scaledH <= availH) {
+        const cy = (contentTop + contentBottom) / 2;
+        y = padTop + availH / 2 - cy * clampedScale;
       } else {
-        const maxY = padY - contentTop * clampedScale;
-        const minY = containerSize.h - padY - contentBottom * clampedScale;
+        const maxY = padTop - contentTop * clampedScale;
+        const minY = containerSize.h - padBottom - contentBottom * clampedScale;
         y = Math.min(maxY, Math.max(minY, nextY));
       }
 
@@ -165,14 +218,11 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
   const focusCameraOn = useCallback(
     (focus: CameraFocus, animate = true) => {
       const preset = CAMERA_PRESETS[focus];
-      const scale = Math.min(2.6, Math.max(minScale, baseScale * preset.zoom));
-      const rawX = containerSize.w / 2 - preset.cx * scale;
-      const rawY = containerSize.h / 2 - preset.cy * scale + (focus === 'overview' ? 14 : 0);
-
+      const fit = computeFitForBounds(preset.bounds);
       setIsAnimatingCamera(animate);
-      setView(clampView(rawX, rawY, scale));
+      setView(clampView(fit.x, fit.y, fit.scale));
     },
-    [containerSize.w, containerSize.h, baseScale, minScale, clampView]
+    [computeFitForBounds, clampView]
   );
 
   // Refit whenever container size or focus preset changes
@@ -276,8 +326,127 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
     dragRef.current.active = false;
   };
 
+  // Multi-touch handlers for mobile 1-finger pan & 2-finger pinch zoom
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setIsAnimatingCamera(false);
+
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      touchRef.current = {
+        mode: 'pan',
+        moved: false,
+        startX: t.clientX,
+        startY: t.clientY,
+        startViewX: view.x,
+        startViewY: view.y,
+        startScale: view.scale,
+        startDist: 0,
+        startMidX: 0,
+        startMidY: 0,
+      };
+    } else if (e.touches.length >= 2) {
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
+      const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
+      touchRef.current = {
+        mode: 'pinch',
+        moved: true,
+        startX: 0,
+        startY: 0,
+        startViewX: view.x,
+        startViewY: view.y,
+        startScale: view.scale,
+        startDist: Math.max(1, dist),
+        startMidX: midX,
+        startMidY: midY,
+      };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    if (e.touches.length === 1 && touchRef.current.mode === 'pan') {
+      const t = e.touches[0];
+      const dx = t.clientX - touchRef.current.startX;
+      const dy = t.clientY - touchRef.current.startY;
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+        touchRef.current.moved = true;
+      }
+      if (touchRef.current.moved) {
+        setView(
+          clampView(
+            touchRef.current.startViewX + dx,
+            touchRef.current.startViewY + dy,
+            touchRef.current.startScale
+          )
+        );
+      }
+    } else if (e.touches.length >= 2) {
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
+      const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
+
+      if (touchRef.current.mode !== 'pinch') {
+        touchRef.current = {
+          mode: 'pinch',
+          moved: true,
+          startX: 0,
+          startY: 0,
+          startViewX: view.x,
+          startViewY: view.y,
+          startScale: view.scale,
+          startDist: Math.max(1, dist),
+          startMidX: midX,
+          startMidY: midY,
+        };
+        return;
+      }
+
+      const rawScale = touchRef.current.startScale * (dist / touchRef.current.startDist);
+      const nextScale = Math.min(2.8, Math.max(minScale, rawScale));
+      const ratio = nextScale / touchRef.current.startScale;
+      const nextX = midX - (touchRef.current.startMidX - touchRef.current.startViewX) * ratio;
+      const nextY = midY - (touchRef.current.startMidY - touchRef.current.startViewY) * ratio;
+
+      setView(clampView(nextX, nextY, nextScale));
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (e.touches.length === 1) {
+      // Transition cleanly from 2-finger pinch to 1-finger pan without jumping
+      const t = e.touches[0];
+      touchRef.current = {
+        mode: 'pan',
+        moved: true,
+        startX: t.clientX,
+        startY: t.clientY,
+        startViewX: view.x,
+        startViewY: view.y,
+        startScale: view.scale,
+        startDist: 0,
+        startMidX: 0,
+        startMidY: 0,
+      };
+    } else if (e.touches.length === 0) {
+      // Reset after click synthesis finishes
+      window.setTimeout(() => {
+        touchRef.current.mode = 'none';
+        touchRef.current.moved = false;
+      }, 60);
+    }
+  };
+
   const handleCanvasClick = (e: React.MouseEvent) => {
-    if (dragRef.current.moved) return;
+    if (dragRef.current.moved || touchRef.current.moved) return;
     const pt = clientToMap(e.clientX, e.clientY);
     const roomId = findRoomAtPoint(pt.x, pt.y);
 
@@ -341,13 +510,24 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
     [activeMissions]
   );
 
-  // Mission count per room
-  const roomCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
+  // Mission count per room & per floor preset
+  const { roomCounts, focusCounts } = useMemo(() => {
+    const rCounts: Record<string, number> = {};
+    const fCounts: Record<CameraFocus, number> = {
+      overview: pinnedMissions.length,
+      ground: 0,
+      first: 0,
+      garage: 0,
+    };
     for (const m of pinnedMissions) {
-      if (m.roomId) counts[m.roomId] = (counts[m.roomId] || 0) + 1;
+      if (!m.roomId) continue;
+      rCounts[m.roomId] = (rCounts[m.roomId] || 0) + 1;
+      const floor = ROOM_BY_ID[m.roomId]?.floor;
+      if (floor === 'ground') fCounts.ground += 1;
+      else if (floor === 'first') fCounts.first += 1;
+      else if (floor === 'detached' || floor === 'exterior') fCounts.garage += 1;
     }
-    return counts;
+    return { roomCounts: rCounts, focusCounts: fCounts };
   }, [pinnedMissions]);
 
   const selectedMission = useMemo(
@@ -357,15 +537,33 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
 
   const hoveredMission = useMemo(
     () =>
-      !selectedMission && hoveredPinId
+      !isCompact && !selectedMission && hoveredPinId
         ? pinnedMissions.find((m) => m.id === hoveredPinId) || null
         : null,
-    [selectedMission, hoveredPinId, pinnedMissions]
+    [isCompact, selectedMission, hoveredPinId, pinnedMissions]
   );
 
-  // Compute safe screen position for selected mission tooltip card
+  // On mobile, smoothly nudge selected pin into upper view so bottom card never hides it
+  const handleSelectPin = useCallback(
+    (m: Mission) => {
+      const nextId = m.id === selectedMissionId ? null : m.id;
+      onSelectMission(nextId);
+      if (nextId && isCompact && m.x !== undefined && m.y !== undefined) {
+        setIsAnimatingCamera(true);
+        setView((prev) => {
+          const targetScale = Math.max(prev.scale, Math.min(1.05, minScale * 2.1));
+          const targetX = containerSize.w / 2 - m.x! * targetScale;
+          const targetY = containerSize.h * 0.31 - m.y! * targetScale;
+          return clampView(targetX, targetY, targetScale);
+        });
+      }
+    },
+    [selectedMissionId, onSelectMission, isCompact, minScale, containerSize.w, containerSize.h, clampView]
+  );
+
+  // Compute safe screen position for selected mission tooltip card (desktop)
   const selectedTooltipPos = useMemo(() => {
-    if (!selectedMission || selectedMission.x === undefined || selectedMission.y === undefined) {
+    if (isCompact || !selectedMission || selectedMission.x === undefined || selectedMission.y === undefined) {
       return null;
     }
     const screen = mapToScreen(selectedMission.x, selectedMission.y);
@@ -384,11 +582,11 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
     top = Math.max(margin + 42, Math.min(containerSize.h - cardH - margin, top));
 
     return { left, top };
-  }, [selectedMission, mapToScreen, containerSize]);
+  }, [isCompact, selectedMission, mapToScreen, containerSize]);
 
-  // Compute compact hover preview position (matching og-card.jpg!)
+  // Compute compact hover preview position (desktop only)
   const hoverPreviewPos = useMemo(() => {
-    if (!hoveredMission || hoveredMission.x === undefined || hoveredMission.y === undefined) {
+    if (isCompact || !hoveredMission || hoveredMission.x === undefined || hoveredMission.y === undefined) {
       return null;
     }
     const screen = mapToScreen(hoveredMission.x, hoveredMission.y);
@@ -399,7 +597,7 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
         : screen.x + 30;
     const top = Math.max(60, Math.min(containerSize.h - 140, screen.y - 54));
     return { left, top };
-  }, [hoveredMission, mapToScreen, containerSize]);
+  }, [isCompact, hoveredMission, mapToScreen, containerSize]);
 
   const roomFill = (id: string) => {
     const r = ROOM_BY_ID[id];
@@ -407,12 +605,17 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
     return hoveredRoomId === id ? r.hoverFill : r.fill;
   };
 
-  const scaleComp = 1 / Math.sqrt(Math.max(0.5, view.scale));
+  // Slightly larger pins on compact mobile screens for easy reading & tapping
+  const scaleComp = (isCompact ? 1.12 : 1) / Math.sqrt(Math.max(0.45, view.scale));
+
+  const focusOrder: CameraFocus[] = isCompact
+    ? ['ground', 'garage', 'first', 'overview']
+    : ['overview', 'ground', 'first', 'garage'];
 
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-full overflow-hidden bg-[#2997ca] ${
+      className={`relative w-full h-full overflow-hidden bg-[#2997ca] touch-none ${
         isTargeting ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
       }`}
       onWheel={handleWheel}
@@ -420,6 +623,10 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
       onClick={handleCanvasClick}
       onDoubleClick={handleCanvasDoubleClick}
     >
@@ -1355,7 +1562,7 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
                 isHovered={mission.id === hoveredPinId}
                 isBeingMoved={movingMission?.id === mission.id}
                 scaleCompensation={scaleComp}
-                onSelect={(m) => onSelectMission(m.id === selectedMissionId ? null : m.id)}
+                onSelect={handleSelectPin}
                 onHover={setHoveredPinId}
               />
             ))}
@@ -1366,33 +1573,37 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
       {/* ================= TARGETING / MOVE PIN MODE BANNER ================= */}
       {isTargeting && (
         <div
-          className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2.5 bg-[#1b2136]/96 border-t-[3px] border-[#ffbe55] shadow-[0_14px_34px_rgba(8,12,24,0.65)]"
+          className="absolute top-15 sm:top-4 left-2 right-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-20 flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[#1b2136]/96 border-t-[3px] border-[#ffbe55] shadow-[0_14px_34px_rgba(8,12,24,0.65)]"
           onClick={(e) => e.stopPropagation()}
         >
-          <Crosshair size={18} className="text-[#ffbe55] animate-pulse" />
-          <div className="text-left">
-            <div className="font-gta font-extrabold text-[17px] uppercase tracking-wider text-white leading-tight">
-              {movingMission
-                ? `RELOCATE PIN: ${movingMission.title}`
-                : 'DROP MISSION MODE ACTIVE'}
-            </div>
-            <div className="text-[11px] font-mono-hud text-slate-300">
-              {hoveredRoomId
-                ? `TARGET LOCKED → ${getRoomName(hoveredRoomId, customRoomNames).toUpperCase()}`
-                : 'CLICK ANY ROOM ON THE FLOORPLAN TO PLACE PIN'}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Crosshair size={18} className="text-[#ffbe55] animate-pulse shrink-0" />
+            <div className="text-left min-w-0">
+              <div className="font-gta font-extrabold text-[16px] sm:text-[17px] uppercase tracking-wider text-white leading-tight truncate">
+                {movingMission
+                  ? `RELOCATE: ${movingMission.title}`
+                  : 'DROP MISSION MODE'}
+              </div>
+              <div className="text-[10.5px] sm:text-[11px] font-mono-hud text-slate-300 truncate">
+                {hoveredRoomId
+                  ? `TARGET → ${getRoomName(hoveredRoomId, customRoomNames).toUpperCase()}`
+                  : isCompact
+                  ? 'TAP ANY ROOM TO PLACE PIN'
+                  : 'CLICK ANY ROOM ON THE FLOORPLAN TO PLACE PIN'}
+              </div>
             </div>
           </div>
           <button
             onClick={onCancelTargeting}
-            className="ml-2 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-xs font-mono-hud text-white cursor-pointer"
+            className="shrink-0 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-xs font-mono-hud text-white cursor-pointer"
           >
-            ESC
+            CANCEL
           </button>
         </div>
       )}
 
-      {/* ================= COMPACT HOVER PREVIEW (og-card.jpg style!) ================= */}
-      {hoveredMission && hoverPreviewPos && !isTargeting && (
+      {/* ================= COMPACT HOVER PREVIEW (Desktop only) ================= */}
+      {!isCompact && hoveredMission && hoverPreviewPos && !isTargeting && (
         <div
           className="pointer-events-none absolute z-20 w-[290px] bg-[#20263f]/96 shadow-[0_18px_40px_rgba(9,13,28,0.65)] border border-white/10 overflow-hidden"
           style={{ left: hoverPreviewPos.left, top: hoverPreviewPos.top }}
@@ -1434,11 +1645,19 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
         </div>
       )}
 
-      {/* ================= SELECTED MISSION FLOATING BRIEF CARD ================= */}
-      {selectedMission && selectedTooltipPos && !isTargeting && (
+      {/* ================= SELECTED MISSION CARD (Floating on Desktop, Bottom Sheet on Mobile!) ================= */}
+      {selectedMission && !isTargeting && (isCompact || selectedTooltipPos) && (
         <div
-          className="absolute z-20"
-          style={{ left: selectedTooltipPos.left, top: selectedTooltipPos.top }}
+          className={
+            isCompact
+              ? 'absolute left-2.5 right-2.5 bottom-2.5 z-30'
+              : 'absolute z-20'
+          }
+          style={
+            isCompact
+              ? undefined
+              : { left: selectedTooltipPos!.left, top: selectedTooltipPos!.top }
+          }
         >
           <MissionTooltipCard
             mission={selectedMission}
@@ -1446,6 +1665,7 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
             customRoomNames={customRoomNames}
             playerMode={playerMode}
             isBusy={busyMissionId === selectedMission.id}
+            fullWidth={isCompact}
             onComplete={onCompleteMission}
             onEdit={onEditMission}
             onStartMove={onStartMoveMission}
@@ -1455,14 +1675,15 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
         </div>
       )}
 
-      {/* ================= TOP-LEFT CAMERA ZONE FOCUS PILLS ================= */}
+      {/* ================= FLOOR / ZONE SWITCHER PILLS ================= */}
       <div
-        className="absolute top-4 left-4 z-10 flex flex-wrap items-center gap-1 bg-[#151a2e]/90 backdrop-blur-md p-1 border border-white/10 shadow-lg"
+        className="absolute top-2.5 left-2 right-2 sm:top-4 sm:left-4 sm:right-auto z-10 grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1 bg-[#151a2e]/92 backdrop-blur-md p-1 border border-white/12 shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
-        {(Object.keys(CAMERA_PRESETS) as CameraFocus[]).map((key) => {
+        {focusOrder.map((key) => {
           const preset = CAMERA_PRESETS[key];
           const isActive = activeFocus === key;
+          const count = focusCounts[key];
           return (
             <button
               key={key}
@@ -1470,137 +1691,150 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
                 onChangeFocus(key);
                 focusCameraOn(key, true);
               }}
-              className={`px-2.5 py-1.5 font-gta font-extrabold text-[14px] uppercase tracking-wider transition cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-2 sm:py-1.5 font-gta font-extrabold text-[13.5px] sm:text-[14.5px] uppercase tracking-wider transition cursor-pointer whitespace-nowrap ${
                 isActive
                   ? 'bg-[#f46ea7] text-[#151a2e]'
                   : 'text-slate-300 hover:text-white hover:bg-white/10'
               }`}
             >
-              {preset.shortLabel}
+              <span>{preset.shortLabel}</span>
+              {key !== 'overview' && count > 0 && (
+                <span
+                  className={`font-mono-hud text-[10px] px-1 leading-tight ${
+                    isActive
+                      ? 'bg-[#151a2e]/20 text-[#151a2e] font-bold'
+                      : 'bg-white/10 text-[#f46ea7]'
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
       {/* ================= BOTTOM-LEFT ROOM RADAR & UNASSIGNED INTEL TRAY ================= */}
-      <div
-        className="absolute bottom-4 left-4 z-10 flex flex-col items-start gap-2 max-w-[330px]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Unassigned Todoist Tasks Tray */}
-        {unassignedMissions.length > 0 && !playerMode && (
-          <div className="w-full">
-            {unassignedOpen && (
-              <div className="mb-2 bg-[#1a2037]/96 backdrop-blur-md border border-white/12 border-t-[3px] border-t-[#ffbe55] shadow-2xl max-h-64 overflow-y-auto">
-                <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between">
-                  <span className="font-gta font-extrabold text-[15px] uppercase text-[#ffbe55] tracking-wider">
-                    UNPINNED TODOIST TASKS ({unassignedMissions.length})
-                  </span>
-                  <button
-                    onClick={() => setUnassignedOpen(false)}
-                    className="text-[11px] font-mono-hud text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    HIDE
-                  </button>
-                </div>
-                <div className="divide-y divide-white/8">
-                  {unassignedMissions.map((task) => (
-                    <div
-                      key={task.id}
-                      className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-white/5"
+      {!(isCompact && selectedMission) && (
+        <div
+          className="absolute bottom-2.5 left-2.5 sm:bottom-4 sm:left-4 z-10 flex flex-col items-start gap-2 max-w-[calc(100vw-74px)] sm:max-w-[330px]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Unassigned Todoist Tasks Tray */}
+          {unassignedMissions.length > 0 && !playerMode && (
+            <div className="w-full">
+              {unassignedOpen && (
+                <div className="mb-2 bg-[#1a2037]/96 backdrop-blur-md border border-white/12 border-t-[3px] border-t-[#ffbe55] shadow-2xl max-h-60 overflow-y-auto">
+                  <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between">
+                    <span className="font-gta font-extrabold text-[15px] uppercase text-[#ffbe55] tracking-wider">
+                      UNPINNED TODOIST TASKS ({unassignedMissions.length})
+                    </span>
+                    <button
+                      onClick={() => setUnassignedOpen(false)}
+                      className="text-[11px] font-mono-hud text-slate-400 hover:text-white cursor-pointer"
                     >
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-medium text-white truncate">
-                          {task.title}
-                        </div>
-                        {task.projectName && (
-                          <div className="text-[10px] font-mono-hud text-slate-400">
-                            #{task.projectName}
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => {
-                          setUnassignedOpen(false);
-                          onStartMoveMission(task);
-                        }}
-                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 bg-[#f46ea7] hover:bg-[#ff7eb6] text-[#151a2e] font-gta font-extrabold text-[13px] uppercase cursor-pointer"
+                      HIDE
+                    </button>
+                  </div>
+                  <div className="divide-y divide-white/8">
+                    {unassignedMissions.map((task) => (
+                      <div
+                        key={task.id}
+                        className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-white/5"
                       >
-                        <MapPin size={12} />
-                        PIN
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-medium text-white truncate">
+                            {task.title}
+                          </div>
+                          {task.projectName && (
+                            <div className="text-[10px] font-mono-hud text-slate-400">
+                              #{task.projectName}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          onClick={() => {
+                            setUnassignedOpen(false);
+                            onStartMoveMission(task);
+                          }}
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 bg-[#f46ea7] hover:bg-[#ff7eb6] text-[#151a2e] font-gta font-extrabold text-[13px] uppercase cursor-pointer"
+                        >
+                          <MapPin size={12} />
+                          PIN
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            <button
-              onClick={() => setUnassignedOpen((v) => !v)}
-              className="inline-flex items-center gap-2 px-3 py-2 bg-[#1a2037]/92 hover:bg-[#222946] border border-[#ffbe55]/45 text-white shadow-lg transition cursor-pointer"
-            >
-              <Inbox size={15} className="text-[#ffbe55]" />
-              <span className="font-gta font-extrabold text-[15px] uppercase tracking-wider">
-                {unassignedMissions.length} UNPINNED TODOIST{' '}
-                {unassignedMissions.length === 1 ? 'TASK' : 'TASKS'}
-              </span>
-            </button>
-          </div>
-        )}
-
-        {/* Live Hovered Room Radar Strip */}
-        <div className="flex items-center gap-2.5 px-3 py-2 bg-[#151a2e]/90 backdrop-blur-md border border-white/10 text-xs shadow-lg">
-          <Sparkles size={14} className="text-[#f46ea7] shrink-0" />
-          {hoveredRoomId ? (
-            <div className="flex items-center gap-2 font-mono-hud">
-              <span className="text-white font-semibold uppercase">
-                {getRoomName(hoveredRoomId, customRoomNames)}
-              </span>
-              <span className="text-[#f46ea7]">
-                {roomCounts[hoveredRoomId] || 0}{' '}
-                {(roomCounts[hoveredRoomId] || 0) === 1 ? 'MISSION' : 'MISSIONS'}
-              </span>
+              <button
+                onClick={() => setUnassignedOpen((v) => !v)}
+                className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-[#1a2037]/92 hover:bg-[#222946] border border-[#ffbe55]/45 text-white shadow-lg transition cursor-pointer"
+              >
+                <Inbox size={14} className="text-[#ffbe55]" />
+                <span className="font-gta font-extrabold text-[14px] sm:text-[15px] uppercase tracking-wider">
+                  {unassignedMissions.length} UNPINNED
+                </span>
+              </button>
             </div>
-          ) : (
-            <span className="font-mono-hud text-slate-300">
-              {pinnedMissions.length} ACTIVE ON MAP · {ROOMS.length} ZONES
-            </span>
           )}
+
+          {/* Live Room Radar / Touch Hint Strip */}
+          <div className="flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-[#151a2e]/90 backdrop-blur-md border border-white/10 text-[11px] sm:text-xs shadow-lg">
+            <Sparkles size={13} className="text-[#f46ea7] shrink-0" />
+            {hoveredRoomId && !isCompact ? (
+              <div className="flex items-center gap-2 font-mono-hud">
+                <span className="text-white font-semibold uppercase">
+                  {getRoomName(hoveredRoomId, customRoomNames)}
+                </span>
+                <span className="text-[#f46ea7]">
+                  {roomCounts[hoveredRoomId] || 0}{' '}
+                  {(roomCounts[hoveredRoomId] || 0) === 1 ? 'MISSION' : 'MISSIONS'}
+                </span>
+              </div>
+            ) : (
+              <span className="font-mono-hud text-slate-300 truncate">
+                {isCompact
+                  ? `${pinnedMissions.length} MISSIONS · DRAG OR PINCH`
+                  : `${pinnedMissions.length} ACTIVE ON MAP · ${ROOMS.length} ZONES`}
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ================= BOTTOM-RIGHT ZOOM & RESET CONTROLS ================= */}
-      <div
-        className="absolute bottom-4 right-4 z-10 flex flex-col gap-1 bg-[#151a2e]/90 backdrop-blur-md p-1 border border-white/10 shadow-lg"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          onClick={() => zoomStep(1.22)}
-          title="Zoom in"
-          className="p-2 text-slate-200 hover:text-white hover:bg-white/12 transition cursor-pointer"
+      {!(isCompact && selectedMission) && (
+        <div
+          className="absolute bottom-2.5 right-2.5 sm:bottom-4 sm:right-4 z-10 flex flex-col gap-1 bg-[#151a2e]/90 backdrop-blur-md p-1 border border-white/10 shadow-lg"
+          onClick={(e) => e.stopPropagation()}
         >
-          <Plus size={16} />
-        </button>
-        <button
-          onClick={() => zoomStep(0.82)}
-          disabled={isAtMinZoom}
-          title={isAtMinZoom ? 'At minimum zoom' : 'Zoom out'}
-          className="p-2 text-slate-200 hover:text-white hover:bg-white/12 disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-not-allowed transition cursor-pointer"
-        >
-          <Minus size={16} />
-        </button>
-        <div className="h-px bg-white/10 mx-1" />
-        <button
-          onClick={() => {
-            onChangeFocus('overview');
-            focusCameraOn('overview', true);
-          }}
-          title="Reset camera view"
-          className="p-2 text-[#f46ea7] hover:bg-white/12 transition cursor-pointer"
-        >
-          <LocateFixed size={16} />
-        </button>
-      </div>
+          <button
+            onClick={() => zoomStep(1.25)}
+            title="Zoom in"
+            className="p-2 text-slate-200 hover:text-white hover:bg-white/12 transition cursor-pointer"
+          >
+            <Plus size={16} />
+          </button>
+          <button
+            onClick={() => zoomStep(0.8)}
+            disabled={isAtMinZoom}
+            title={isAtMinZoom ? 'At minimum zoom' : 'Zoom out'}
+            className="p-2 text-slate-200 hover:text-white hover:bg-white/12 disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-not-allowed transition cursor-pointer"
+          >
+            <Minus size={16} />
+          </button>
+          <div className="h-px bg-white/10 mx-1" />
+          <button
+            onClick={() => focusCameraOn(activeFocus, true)}
+            title="Re-center current view"
+            className="p-2 text-[#f46ea7] hover:bg-white/12 transition cursor-pointer"
+          >
+            <LocateFixed size={16} />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

@@ -18,6 +18,7 @@ interface MissionTooltipCardProps {
   customRoomNames?: Record<string, string>;
   playerMode: boolean;
   isBusy?: boolean;
+  fullWidth?: boolean;
   onComplete: (mission: Mission) => void;
   onEdit: (mission: Mission) => void;
   onStartMove: (mission: Mission) => void;
@@ -38,6 +39,7 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
   customRoomNames,
   playerMode,
   isBusy = false,
+  fullWidth = false,
   onComplete,
   onEdit,
   onStartMove,
@@ -55,7 +57,9 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
 
   return (
     <div
-      className="w-[364px] max-w-[calc(100vw-24px)] bg-[#20263f]/97 backdrop-blur-md shadow-[0_22px_50px_rgba(9,13,28,0.68)] border border-white/10 overflow-hidden text-left animate-pin-drop"
+      className={`${
+        fullWidth ? 'w-full' : 'w-[364px] max-w-[calc(100vw-24px)]'
+      } bg-[#20263f]/97 backdrop-blur-md shadow-[0_22px_50px_rgba(9,13,28,0.68)] border border-white/10 overflow-hidden text-left animate-pin-drop`}
       onClick={(e) => e.stopPropagation()}
     >
       {/* Signature Send Him GTA Missions 3px neon-pink / gold top stripe */}

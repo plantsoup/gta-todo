@@ -487,35 +487,31 @@ export function getRoomName(
 
 export const CAMERA_PRESETS: Record<
   CameraFocus,
-  { label: string; shortLabel: string; cx: number; cy: number; zoom: number }
+  {
+    label: string;
+    shortLabel: string;
+    bounds: { x: number; y: number; w: number; h: number };
+  }
 > = {
   overview: {
     label: 'Full Property',
     shortLabel: 'ALL',
-    cx: 690,
-    cy: 432,
-    zoom: 0.96,
+    bounds: { x: 26, y: 18, w: 1316, h: 868 },
   },
   ground: {
     label: 'Ground Floor',
     shortLabel: 'GROUND',
-    cx: 315,
-    cy: 455,
-    zoom: 1.55,
+    bounds: { x: 86, y: 26, w: 424, h: 840 },
   },
   first: {
     label: '1st Floor',
     shortLabel: '1ST FLOOR',
-    cx: 1075,
-    cy: 345,
-    zoom: 1.65,
+    bounds: { x: 822, y: 50, w: 514, h: 590 },
   },
   garage: {
     label: 'Garage Office',
     shortLabel: 'OFFICE HQ',
-    cx: 625,
-    cy: 215,
-    zoom: 2.15,
+    bounds: { x: 324, y: 26, w: 458, h: 350 },
   },
 };
 
