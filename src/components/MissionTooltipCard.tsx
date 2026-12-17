@@ -5,6 +5,7 @@ import {
   ExternalLink,
   Globe,
   Heart,
+  Lock,
   Move,
   Pencil,
   PinOff,
@@ -13,7 +14,8 @@ import {
 } from 'lucide-react';
 import { getRoomName, ROOM_BY_ID } from '../data/floorplan';
 import { getOsmExternalUrl } from '../services/osm';
-import { Mission } from '../types/mission';
+import { getSubMissionStats, Mission } from '../types/mission';
+import { SubMissionList } from './SubMissionList';
 
 interface MissionTooltipCardProps {
   mission: Mission;
@@ -21,8 +23,12 @@ interface MissionTooltipCardProps {
   customRoomNames?: Record<string, string>;
   playerMode: boolean;
   isBusy?: boolean;
+  busySubMissionId?: string | null;
   fullWidth?: boolean;
   onComplete: (mission: Mission) => void;
+  onToggleSubMission: (mission: Mission, subMissionId: string) => void;
+  onAddSubMission?: (mission: Mission, title: string) => void | Promise<void>;
+  onDeleteSubMission?: (mission: Mission, subMissionId: string) => void;
   onEdit: (mission: Mission) => void;
   onStartMove: (mission: Mission) => void;
   onUnpin: (mission: Mission) => void;
@@ -43,8 +49,12 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
   customRoomNames,
   playerMode,
   isBusy = false,
+  busySubMissionId = null,
   fullWidth = false,
   onComplete,
+  onToggleSubMission,
+  onAddSubMission,
+  onDeleteSubMission,
   onEdit,
   onStartMove,
   onUnpin,
@@ -59,6 +69,8 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
   const badgeCode = isWorld ? 'OSM' : room?.shortCode || 'HQ';
   const priorityInfo = PRIORITY_META[mission.priority];
   const isUrgent = mission.priority === 4;
+  const subStats = getSubMissionStats(mission);
+  const isLockedBySubs = !subStats.canCompleteMain;
 
   const appreciationLine =
     mission.appreciationNote?.trim() || `${appreciationName || 'Home HQ'} will appreciate this`;
@@ -171,15 +183,45 @@ export const MissionTooltipCard: React.FC<MissionTooltipCardProps> = ({
           </div>
         )}
 
+        {/* Sub-Missions Checklist (must all be completed to close main mission) */}
+        <SubMissionList
+          mission={mission}
+          playerMode={playerMode}
+          busySubMissionId={busySubMissionId}
+          onToggleSubMission={onToggleSubMission}
+          onAddSubMission={onAddSubMission}
+          onDeleteSubMission={onDeleteSubMission}
+        />
+
         {/* Primary Action Row */}
         <div className="mt-4 pt-3 border-t border-white/10 flex items-center gap-1.5">
           <button
-            disabled={isBusy}
+            disabled={isBusy || isLockedBySubs}
             onClick={() => onComplete(mission)}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-[#f46ea7] hover:bg-[#ff7eb6] active:scale-[0.98] disabled:opacity-50 text-[#151a2e] font-gta font-extrabold text-[16px] uppercase tracking-wider whitespace-nowrap transition cursor-pointer shadow-[0_6px_20px_rgba(244,110,167,0.35)]"
+            title={
+              isLockedBySubs
+                ? `Complete ${subStats.remaining} remaining sub-${
+                    subStats.remaining === 1 ? 'mission' : 'missions'
+                  } before closing`
+                : 'Complete mission'
+            }
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 font-gta font-extrabold text-[16px] uppercase tracking-wider whitespace-nowrap transition ${
+              isLockedBySubs
+                ? 'bg-white/6 border border-[#ffbe55]/40 text-[#ffbe55]/90 cursor-not-allowed'
+                : 'bg-[#f46ea7] hover:bg-[#ff7eb6] active:scale-[0.98] disabled:opacity-50 text-[#151a2e] cursor-pointer shadow-[0_6px_20px_rgba(244,110,167,0.35)]'
+            }`}
           >
-            <Check size={16} strokeWidth={3} />
-            {isBusy ? 'SYNCING...' : 'MISSION COMPLETE'}
+            {isLockedBySubs ? (
+              <>
+                <Lock size={14} strokeWidth={2.6} />
+                {subStats.remaining} SUB-{subStats.remaining === 1 ? 'MISSION' : 'MISSIONS'} LEFT
+              </>
+            ) : (
+              <>
+                <Check size={16} strokeWidth={3} />
+                {isBusy ? 'SYNCING...' : 'MISSION COMPLETE'}
+              </>
+            )}
           </button>
 
           {!playerMode && (

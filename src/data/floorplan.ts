@@ -522,6 +522,7 @@ export interface MissionPresetTemplate {
   hearts: 1 | 2 | 3;
   priority: 1 | 2 | 3 | 4;
   icon: RoomDef['defaultIcon'];
+  subMissions?: string[];
 }
 
 export const MISSION_PRESETS: MissionPresetTemplate[] = [
@@ -532,6 +533,7 @@ export const MISSION_PRESETS: MissionPresetTemplate[] = [
     hearts: 2,
     priority: 3,
     icon: 'utensils',
+    subMissions: ['Unload dishwasher', 'Wipe peninsula island', 'Rinse & shine sink'],
   },
   {
     title: 'Run & Fold Laundry Load',
@@ -540,6 +542,7 @@ export const MISSION_PRESETS: MissionPresetTemplate[] = [
     hearts: 2,
     priority: 2,
     icon: 'shirt',
+    subMissions: ['Transfer washer load to dryer', 'Fold & put away dry towels'],
   },
   {
     title: 'Freshen Up Small Bathroom',
@@ -556,6 +559,7 @@ export const MISSION_PRESETS: MissionPresetTemplate[] = [
     hearts: 3,
     priority: 4,
     icon: 'monitor',
+    subMissions: ['Clear desk & cables', 'Process inbox to zero', 'Wrap up admin notes'],
   },
   {
     title: 'Lounge Reset Before Movie Night',

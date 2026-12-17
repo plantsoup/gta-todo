@@ -28,18 +28,26 @@ import {
   AppSettings,
   CameraFocus,
   CompletedLogEntry,
+  getSubMissionStats,
   HomeBaseCoords,
   LocalPinOverride,
   LocationKind,
   MapMode,
   Mission,
+  SubMission,
   TodoistProject,
   TodoistSection,
   WorldLocation,
 } from './types/mission';
 import { getNextPinSlot, mapTodoistTasksToMissions } from './utils/roomMatcher';
 import { decodeMissionPack } from './utils/sharePack';
-import { playMissionPassed, playPinDrop, playUiTick } from './utils/sound';
+import {
+  playMissionPassed,
+  playPinDrop,
+  playSubMissionAllCleared,
+  playSubMissionCheck,
+  playUiTick,
+} from './utils/sound';
 
 const LS_SETTINGS = 'homevi_settings_v1';
 const LS_DEMO_MISSIONS = 'homevi_demo_missions_v1';
@@ -150,6 +158,7 @@ export default function App() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isTodoistVerified, setIsTodoistVerified] = useState(false);
   const [busyMissionId, setBusyMissionId] = useState<string | null>(null);
+  const [busySubMissionId, setBusySubMissionId] = useState<string | null>(null);
   const [isSavingModal, setIsSavingModal] = useState(false);
 
   // Celebration & Toast
@@ -223,7 +232,13 @@ export default function App() {
         setTodoistMissions(mapped);
         setIsTodoistVerified(true);
         if (!silent) {
-          showToast(`Synced ${mapped.length} live Todoist missions`, 'success');
+          const subCount = mapped.reduce((sum, m) => sum + (m.subMissions?.length ?? 0), 0);
+          showToast(
+            subCount > 0
+              ? `Synced ${mapped.length} Todoist missions (${subCount} sub-missions)`
+              : `Synced ${mapped.length} live Todoist missions`,
+            'success'
+          );
         }
         return true;
       } catch (err) {
@@ -567,18 +582,6 @@ export default function App() {
 
       if (editingMission) {
         // ---- UPDATE EXISTING MISSION ----
-        const nextOverride: LocalPinOverride = {
-          mode: values.locationKind,
-          roomId: isHome ? values.roomId : null,
-          x: coords.x,
-          y: coords.y,
-          worldLocation: isWorld ? values.worldLocation : null,
-          hearts: values.hearts,
-          icon: values.icon,
-          appreciationNote: values.appreciationNote || undefined,
-        };
-        setPinOverrides((prev) => ({ ...prev, [editingMission.id]: nextOverride }));
-
         if (isTodoistLive && editingMission.todoistId) {
           const baseLabels = stripLocationLabels(editingMission.labels);
           const nextLabels =
@@ -595,6 +598,78 @@ export default function App() {
             due_string: values.dueString || undefined,
             labels: nextLabels,
           });
+
+          // Sync sub-missions diff with Todoist subtasks
+          const prevSubs = editingMission.subMissions ?? [];
+          const prevSubById = new Map(prevSubs.map((s) => [s.id, s]));
+          const nextIds = new Set(values.subMissions.map((s) => s.id));
+
+          // 1. Delete removed Todoist subtasks
+          for (const oldSub of prevSubs) {
+            if (!nextIds.has(oldSub.id) && oldSub.todoistId) {
+              try {
+                await deleteTodoistTask(settings.todoistToken, oldSub.todoistId);
+              } catch {
+                // Ignore if already deleted on Todoist
+              }
+            }
+          }
+
+          // 2. Update existing subtasks or create newly added subtasks
+          const syncedSubs: SubMission[] = [];
+          for (const sub of values.subMissions) {
+            const existing = prevSubById.get(sub.id);
+            if (existing?.todoistId) {
+              if (existing.title !== sub.title) {
+                await updateTodoistTask(settings.todoistToken, existing.todoistId, {
+                  content: sub.title,
+                });
+              }
+              if (existing.isCompleted !== sub.isCompleted) {
+                if (sub.isCompleted) {
+                  await closeTodoistTask(settings.todoistToken, existing.todoistId);
+                } else {
+                  await reopenTodoistTask(settings.todoistToken, existing.todoistId);
+                }
+              }
+              syncedSubs.push({
+                ...sub,
+                todoistId: existing.todoistId,
+                completedAt: sub.isCompleted
+                  ? sub.completedAt || new Date().toISOString()
+                  : undefined,
+              });
+            } else {
+              const createdSub = await createTodoistTask(settings.todoistToken, {
+                content: sub.title,
+                parent_id: editingMission.todoistId,
+              });
+              if (sub.isCompleted) {
+                await closeTodoistTask(settings.todoistToken, createdSub.id);
+              }
+              syncedSubs.push({
+                id: createdSub.id,
+                todoistId: createdSub.id,
+                title: createdSub.content,
+                isCompleted: sub.isCompleted,
+                completedAt: sub.isCompleted ? new Date().toISOString() : undefined,
+              });
+            }
+          }
+
+          const completedSubs = syncedSubs.filter((s) => s.isCompleted);
+          const nextOverride: LocalPinOverride = {
+            mode: values.locationKind,
+            roomId: isHome ? values.roomId : null,
+            x: coords.x,
+            y: coords.y,
+            worldLocation: isWorld ? values.worldLocation : null,
+            hearts: values.hearts,
+            icon: values.icon,
+            appreciationNote: values.appreciationNote || undefined,
+            completedSubMissions: completedSubs.length > 0 ? completedSubs : undefined,
+          };
+          setPinOverrides((prev) => ({ ...prev, [editingMission.id]: nextOverride }));
 
           setTodoistMissions((prev) =>
             prev.map((m) =>
@@ -613,12 +688,25 @@ export default function App() {
                     dueString: values.dueString || m.dueString,
                     labels: nextLabels,
                     appreciationNote: values.appreciationNote || undefined,
+                    subMissions: syncedSubs.length > 0 ? syncedSubs : undefined,
                   }
                 : m
             )
           );
           showToast('Mission updated in Todoist', 'success');
         } else {
+          const nextOverride: LocalPinOverride = {
+            mode: values.locationKind,
+            roomId: isHome ? values.roomId : null,
+            x: coords.x,
+            y: coords.y,
+            worldLocation: isWorld ? values.worldLocation : null,
+            hearts: values.hearts,
+            icon: values.icon,
+            appreciationNote: values.appreciationNote || undefined,
+          };
+          setPinOverrides((prev) => ({ ...prev, [editingMission.id]: nextOverride }));
+
           setLocalMissions((prev) =>
             prev.map((m) =>
               m.id === editingMission.id
@@ -636,6 +724,8 @@ export default function App() {
                     dueString: values.dueString || undefined,
                     labels: locationTag ? [locationTag] : [],
                     appreciationNote: values.appreciationNote || undefined,
+                    subMissions:
+                      values.subMissions.length > 0 ? values.subMissions : undefined,
                   }
                 : m
             )
@@ -655,6 +745,25 @@ export default function App() {
             labels,
           });
 
+          const createdSubs: SubMission[] = [];
+          for (const sub of values.subMissions) {
+            const createdSub = await createTodoistTask(settings.todoistToken, {
+              content: sub.title,
+              parent_id: created.id,
+            });
+            if (sub.isCompleted) {
+              await closeTodoistTask(settings.todoistToken, createdSub.id);
+            }
+            createdSubs.push({
+              id: createdSub.id,
+              todoistId: createdSub.id,
+              title: createdSub.content,
+              isCompleted: sub.isCompleted,
+              completedAt: sub.isCompleted ? new Date().toISOString() : undefined,
+            });
+          }
+
+          const completedSubs = createdSubs.filter((s) => s.isCompleted);
           const nextOverride: LocalPinOverride = {
             mode: values.locationKind,
             roomId: isHome ? values.roomId : null,
@@ -664,6 +773,7 @@ export default function App() {
             hearts: values.hearts,
             icon: values.icon,
             appreciationNote: values.appreciationNote || undefined,
+            completedSubMissions: completedSubs.length > 0 ? completedSubs : undefined,
           };
           setPinOverrides((prev) => ({ ...prev, [created.id]: nextOverride }));
 
@@ -689,6 +799,7 @@ export default function App() {
             isCompleted: false,
             createdAt: created.added_at || new Date().toISOString(),
             appreciationNote: values.appreciationNote || undefined,
+            subMissions: createdSubs.length > 0 ? createdSubs : undefined,
           };
 
           setTodoistMissions((prev) => [newMission, ...prev]);
@@ -720,6 +831,7 @@ export default function App() {
             isCompleted: false,
             createdAt: new Date().toISOString(),
             appreciationNote: values.appreciationNote || undefined,
+            subMissions: values.subMissions.length > 0 ? values.subMissions : undefined,
           };
           setLocalMissions((prev) => [newMission, ...prev]);
           if (isWorld) setMapMode('world');
@@ -749,8 +861,189 @@ export default function App() {
     }
   };
 
-  // Complete Mission -> triggers iconic MISSION PASSED! celebration & closes in Todoist
+  // Toggle a Sub-Mission (all sub-missions must be completed before closing main mission)
+  const handleToggleSubMission = async (mission: Mission, subMissionId: string) => {
+    const subs = mission.subMissions ?? [];
+    const target = subs.find((s) => s.id === subMissionId);
+    if (!target) return;
+
+    const nextCompleted = !target.isCompleted;
+    const nowIso = new Date().toISOString();
+    const nextSubs: SubMission[] = subs.map((s) =>
+      s.id === subMissionId
+        ? { ...s, isCompleted: nextCompleted, completedAt: nextCompleted ? nowIso : undefined }
+        : s
+    );
+    const allNowDone = nextSubs.length > 0 && nextSubs.every((s) => s.isCompleted);
+
+    setBusySubMissionId(subMissionId);
+    try {
+      if (isTodoistLive) {
+        if (target.todoistId) {
+          if (nextCompleted) {
+            await closeTodoistTask(settings.todoistToken, target.todoistId);
+          } else {
+            await reopenTodoistTask(settings.todoistToken, target.todoistId);
+          }
+        }
+
+        const completedSubs = nextSubs.filter((s) => s.isCompleted);
+        setPinOverrides((prev) => ({
+          ...prev,
+          [mission.id]: {
+            ...(prev[mission.id] || {}),
+            completedSubMissions: completedSubs.length > 0 ? completedSubs : undefined,
+          },
+        }));
+
+        setTodoistMissions((prev) =>
+          prev.map((m) => (m.id === mission.id ? { ...m, subMissions: nextSubs } : m))
+        );
+      } else {
+        setLocalMissions((prev) =>
+          prev.map((m) => (m.id === mission.id ? { ...m, subMissions: nextSubs } : m))
+        );
+      }
+
+      if (nextCompleted && allNowDone) {
+        playSubMissionAllCleared(settings.soundEnabled);
+        showToast('All sub-missions complete — ready to close main mission!', 'success');
+      } else if (nextCompleted) {
+        playSubMissionCheck(settings.soundEnabled);
+      } else {
+        playUiTick(settings.soundEnabled);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update sub-mission', 'error');
+    } finally {
+      setBusySubMissionId(null);
+    }
+  };
+
+  // Add a quick inline Sub-Mission directly from Mission Card / Brief / Unpinned Tray
+  const handleAddSubMission = async (mission: Mission, rawTitle: string) => {
+    const title = rawTitle.trim();
+    if (!title) return;
+
+    setBusySubMissionId(`add-${mission.id}`);
+    try {
+      if (isTodoistLive) {
+        let newSub: SubMission;
+        if (mission.todoistId) {
+          const created = await createTodoistTask(settings.todoistToken, {
+            content: title,
+            parent_id: mission.todoistId,
+          });
+          newSub = {
+            id: created.id,
+            todoistId: created.id,
+            title: created.content,
+            isCompleted: false,
+          };
+        } else {
+          newSub = {
+            id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            title,
+            isCompleted: false,
+          };
+        }
+        setTodoistMissions((prev) =>
+          prev.map((m) =>
+            m.id === mission.id
+              ? { ...m, subMissions: [...(m.subMissions ?? []), newSub] }
+              : m
+          )
+        );
+        playUiTick(settings.soundEnabled);
+        showToast('Sub-mission synced to Todoist', 'success');
+      } else {
+        const newSub: SubMission = {
+          id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title,
+          isCompleted: false,
+        };
+        setLocalMissions((prev) =>
+          prev.map((m) =>
+            m.id === mission.id
+              ? { ...m, subMissions: [...(m.subMissions ?? []), newSub] }
+              : m
+          )
+        );
+        playUiTick(settings.soundEnabled);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to add sub-mission', 'error');
+    } finally {
+      setBusySubMissionId(null);
+    }
+  };
+
+  // Remove a Sub-Mission inline
+  const handleDeleteSubMission = async (mission: Mission, subMissionId: string) => {
+    const subs = mission.subMissions ?? [];
+    const target = subs.find((s) => s.id === subMissionId);
+    if (!target) return;
+
+    const nextSubs = subs.filter((s) => s.id !== subMissionId);
+    setBusySubMissionId(subMissionId);
+    try {
+      if (isTodoistLive) {
+        if (target.todoistId) {
+          try {
+            await deleteTodoistTask(settings.todoistToken, target.todoistId);
+          } catch {
+            // Ignore if already removed on Todoist
+          }
+        }
+
+        const completedSubs = nextSubs.filter((s) => s.isCompleted);
+        setPinOverrides((prev) => ({
+          ...prev,
+          [mission.id]: {
+            ...(prev[mission.id] || {}),
+            completedSubMissions: completedSubs.length > 0 ? completedSubs : undefined,
+          },
+        }));
+
+        setTodoistMissions((prev) =>
+          prev.map((m) =>
+            m.id === mission.id
+              ? { ...m, subMissions: nextSubs.length > 0 ? nextSubs : undefined }
+              : m
+          )
+        );
+        showToast('Sub-mission removed from Todoist', 'info');
+      } else {
+        setLocalMissions((prev) =>
+          prev.map((m) =>
+            m.id === mission.id
+              ? { ...m, subMissions: nextSubs.length > 0 ? nextSubs : undefined }
+              : m
+          )
+        );
+        playUiTick(settings.soundEnabled);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove sub-mission', 'error');
+    } finally {
+      setBusySubMissionId(null);
+    }
+  };
+
+  // Complete Mission -> requires all sub-missions complete, then triggers MISSION PASSED! & closes in Todoist
   const handleCompleteMission = async (mission: Mission) => {
+    const subStats = getSubMissionStats(mission);
+    if (!subStats.canCompleteMain) {
+      playUiTick(settings.soundEnabled);
+      showToast(
+        `Complete ${subStats.remaining} remaining sub-${
+          subStats.remaining === 1 ? 'mission' : 'missions'
+        } before closing this mission`,
+        'error'
+      );
+      return;
+    }
+
     setBusyMissionId(mission.id);
     try {
       if (isTodoistLive && mission.todoistId) {
@@ -777,6 +1070,11 @@ export default function App() {
           placeName: mission.worldLocation?.placeName,
           hearts: mission.hearts,
           completedAt: new Date().toISOString(),
+          subMissionCount: subStats.total > 0 ? subStats.total : undefined,
+          subMissions:
+            mission.subMissions && mission.subMissions.length > 0
+              ? mission.subMissions
+              : undefined,
         },
         ...prev,
       ]);
@@ -790,6 +1088,7 @@ export default function App() {
           mission.appreciationNote ||
           `${settings.appreciationName || 'Home HQ'} appreciates this!`,
         allCleared: remainingAfter === 0,
+        subMissionCount: subStats.total > 0 ? subStats.total : undefined,
       });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to complete task', 'error');
@@ -842,6 +1141,7 @@ export default function App() {
               labels: entry.roomId ? [entry.roomId] : [],
               isCompleted: false,
               createdAt: new Date().toISOString(),
+              subMissions: entry.subMissions,
             },
             ...prev,
           ];
@@ -868,6 +1168,12 @@ export default function App() {
         setLocalMissions((prev) => prev.filter((m) => m.id !== mission.id));
         showToast('Mission removed', 'info');
       }
+      setPinOverrides((prev) => {
+        if (!(mission.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[mission.id];
+        return next;
+      });
       if (selectedMissionId === mission.id) setSelectedMissionId(null);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not delete task', 'error');
@@ -987,6 +1293,7 @@ export default function App() {
             customRoomNames={settings.customRoomNames}
             playerMode={settings.playerMode}
             busyMissionId={busyMissionId}
+            busySubMissionId={busySubMissionId}
             worldMissionCount={worldMissionCount}
             onSwitchToWorld={() => {
               playUiTick(settings.soundEnabled);
@@ -1009,6 +1316,9 @@ export default function App() {
               setMovingMission(null);
             }}
             onCompleteMission={handleCompleteMission}
+            onToggleSubMission={handleToggleSubMission}
+            onAddSubMission={handleAddSubMission}
+            onDeleteSubMission={handleDeleteSubMission}
             onEditMission={(m) => {
               setEditingMission(m);
               setPendingDropCoords(null);
@@ -1035,6 +1345,7 @@ export default function App() {
             customRoomNames={settings.customRoomNames}
             playerMode={settings.playerMode}
             busyMissionId={busyMissionId}
+            busySubMissionId={busySubMissionId}
             homeMissionCount={homeMissionCount}
             onSwitchToHome={() => {
               playUiTick(settings.soundEnabled);
@@ -1053,6 +1364,9 @@ export default function App() {
               setMovingMission(null);
             }}
             onCompleteMission={handleCompleteMission}
+            onToggleSubMission={handleToggleSubMission}
+            onAddSubMission={handleAddSubMission}
+            onDeleteSubMission={handleDeleteSubMission}
             onEditMission={(m) => {
               setEditingMission(m);
               setPendingDropCoords(null);
@@ -1081,11 +1395,15 @@ export default function App() {
             customRoomNames={settings.customRoomNames}
             playerMode={settings.playerMode}
             busyMissionId={busyMissionId}
+            busySubMissionId={busySubMissionId}
             onLocateOnMap={handleLocateOnMap}
             onPinToHome={handleStartPinToHome}
             onPinToWorld={handleStartPinToWorld}
             onUnpin={handleUnpinMission}
             onComplete={handleCompleteMission}
+            onToggleSubMission={handleToggleSubMission}
+            onAddSubMission={handleAddSubMission}
+            onDeleteSubMission={handleDeleteSubMission}
             onEdit={(m) => {
               setEditingMission(m);
               setPendingDropCoords(null);

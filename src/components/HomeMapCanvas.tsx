@@ -15,7 +15,7 @@ import {
   ROOMS,
   ROOM_BY_ID,
 } from '../data/floorplan';
-import { CameraFocus, Mission } from '../types/mission';
+import { CameraFocus, getSubMissionStats, Mission } from '../types/mission';
 import { findRoomAtPoint } from '../utils/roomMatcher';
 import { MissionPin } from './MissionPin';
 import { MissionTooltipCard } from './MissionTooltipCard';
@@ -31,6 +31,7 @@ interface HomeMapCanvasProps {
   customRoomNames?: Record<string, string>;
   playerMode: boolean;
   busyMissionId: string | null;
+  busySubMissionId: string | null;
   worldMissionCount: number;
   onSwitchToWorld: () => void;
   onSelectMission: (id: string | null) => void;
@@ -39,6 +40,9 @@ interface HomeMapCanvasProps {
   onFinishMovePin: (mission: Mission, roomId: string, x: number, y: number) => void;
   onCancelTargeting: () => void;
   onCompleteMission: (mission: Mission) => void;
+  onToggleSubMission: (mission: Mission, subMissionId: string) => void;
+  onAddSubMission: (mission: Mission, title: string) => void | Promise<void>;
+  onDeleteSubMission: (mission: Mission, subMissionId: string) => void;
   onEditMission: (mission: Mission) => void;
   onStartMoveMission: (mission: Mission) => void;
   onStartMoveToWorld: (mission: Mission) => void;
@@ -63,6 +67,7 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
   customRoomNames,
   playerMode,
   busyMissionId,
+  busySubMissionId,
   worldMissionCount,
   onSwitchToWorld,
   onSelectMission,
@@ -71,6 +76,9 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
   onFinishMovePin,
   onCancelTargeting,
   onCompleteMission,
+  onToggleSubMission,
+  onAddSubMission,
+  onDeleteSubMission,
   onEditMission,
   onStartMoveMission,
   onStartMoveToWorld,
@@ -582,8 +590,9 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
       return null;
     }
     const screen = mapToScreen(selectedMission.x, selectedMission.y);
-    const cardW = 370;
-    const cardH = 265;
+    const subCount = selectedMission.subMissions?.length ?? 0;
+    const cardW = 376;
+    const cardH = Math.min(480, 275 + (subCount > 0 ? 58 + Math.min(subCount, 4) * 34 : 0));
     const margin = 16;
 
     // Prefer right side of pin (just like og-card.jpg!), flip left if near right edge
@@ -1656,6 +1665,35 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
                 {hoveredMission.description}
               </p>
             )}
+            {(() => {
+              const subStats = getSubMissionStats(hoveredMission);
+              if (!subStats.hasSubMissions) return null;
+              return (
+                <div className="mt-2 pt-2 border-t border-white/10">
+                  <div className="flex items-center justify-between text-[10px] font-mono-hud">
+                    <span className="text-slate-300 uppercase">SUB-MISSIONS</span>
+                    <span
+                      className={
+                        subStats.canCompleteMain
+                          ? 'text-[#38d9c0] font-bold'
+                          : 'text-[#ffbe55] font-bold'
+                      }
+                    >
+                      {subStats.completed}/{subStats.total}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1 bg-[#14192c] overflow-hidden">
+                    <div
+                      className="h-full"
+                      style={{
+                        width: `${subStats.percent}%`,
+                        backgroundColor: subStats.canCompleteMain ? '#38d9c0' : '#ffbe55',
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -1665,14 +1703,19 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
         <div
           className={
             isCompact
-              ? 'absolute left-2.5 right-2.5 bottom-2.5 z-30'
-              : 'absolute z-20'
+              ? 'absolute left-2.5 right-2.5 bottom-2.5 z-30 max-h-[75dvh] overflow-y-auto'
+              : 'absolute z-20 max-h-[calc(100%-64px)] overflow-y-auto'
           }
           style={
             isCompact
               ? undefined
               : { left: selectedTooltipPos!.left, top: selectedTooltipPos!.top }
           }
+          onWheel={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
         >
           <MissionTooltipCard
             mission={selectedMission}
@@ -1680,8 +1723,12 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
             customRoomNames={customRoomNames}
             playerMode={playerMode}
             isBusy={busyMissionId === selectedMission.id}
+            busySubMissionId={busySubMissionId}
             fullWidth={isCompact}
             onComplete={onCompleteMission}
+            onToggleSubMission={onToggleSubMission}
+            onAddSubMission={onAddSubMission}
+            onDeleteSubMission={onDeleteSubMission}
             onEdit={onEditMission}
             onStartMove={onStartMoveMission}
             onUnpin={onUnpinMission}
@@ -1757,11 +1804,20 @@ export const HomeMapCanvas: React.FC<HomeMapCanvasProps> = ({
         <div
           className="absolute bottom-2.5 left-2.5 sm:bottom-4 sm:left-4 z-10 flex flex-col items-start gap-2 max-w-[calc(100vw-74px)] sm:max-w-[330px]"
           onClick={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
         >
           <UnpinnedTray
             unpinnedMissions={unassignedMissions}
             playerMode={playerMode}
+            busySubMissionId={busySubMissionId}
             onComplete={onCompleteMission}
+            onToggleSubMission={onToggleSubMission}
+            onAddSubMission={onAddSubMission}
+            onDeleteSubMission={onDeleteSubMission}
             onPinToHome={onStartMoveMission}
             onPinToWorld={onStartMoveToWorld}
             onCreateUnpinned={onCreateUnpinned}

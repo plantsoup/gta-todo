@@ -1,5 +1,5 @@
 import React from 'react';
-import { Mission } from '../types/mission';
+import { getSubMissionStats, Mission } from '../types/mission';
 import { MissionIcon } from './MissionIcon';
 
 interface MissionPinProps {
@@ -27,6 +27,7 @@ export const MissionPin: React.FC<MissionPinProps> = ({
   const active = isSelected || isHovered || isBeingMoved;
   const accentColor = isUrgent ? '#ffbe55' : '#f46ea7';
   const heartColor = '#f46ea7';
+  const subStats = getSubMissionStats(mission);
 
   // Keep pin crisp across zoom levels (gentle scaling)
   const pinScale = Math.max(0.72, Math.min(1.15, scaleCompensation)) * (active ? 1.13 : 1);
@@ -153,6 +154,33 @@ export const MissionPin: React.FC<MissionPinProps> = ({
               className="font-gta pointer-events-none"
             >
               !
+            </text>
+          </g>
+        )}
+
+        {/* Sub-mission progress pill below teardrop */}
+        {subStats.hasSubMissions && (
+          <g transform="translate(0, 19)">
+            <rect
+              x={-13}
+              y={-6}
+              width={26}
+              height={12}
+              rx={2.5}
+              fill="#151a2e"
+              stroke={subStats.canCompleteMain ? '#38d9c0' : '#ffbe55'}
+              strokeWidth={1.3}
+            />
+            <text
+              x={0}
+              y={2.4}
+              textAnchor="middle"
+              fill={subStats.canCompleteMain ? '#38d9c0' : '#ffbe55'}
+              fontSize="7.4"
+              fontWeight="800"
+              className="font-mono-hud pointer-events-none"
+            >
+              {subStats.completed}/{subStats.total}
             </text>
           </g>
         )}

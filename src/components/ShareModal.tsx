@@ -27,6 +27,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     [missions]
   );
 
+  const activeSubMissionCount = useMemo(
+    () => activeMissions.reduce((sum, m) => sum + (m.subMissions?.length ?? 0), 0),
+    [activeMissions]
+  );
+
   const shareUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
     const encoded = encodeMissionPack(appreciationName, activeMissions);
@@ -75,7 +80,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         <div className="p-5 space-y-4">
           <p className="text-sm text-slate-300 leading-relaxed">
             Just like <strong>Send Him GTA Missions</strong> — bundle your{' '}
-            <strong className="text-white">{activeMissions.length} active home objectives</strong>{' '}
+            <strong className="text-white">
+              {activeMissions.length} active home objectives
+              {activeSubMissionCount > 0 ? ` (${activeSubMissionCount} sub-missions)` : ''}
+            </strong>{' '}
             into a clickable Player Mode link so your partner or housemate can complete them on your
             home map for pink hearts!
           </p>

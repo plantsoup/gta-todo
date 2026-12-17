@@ -19,6 +19,7 @@ import {
   searchOsmPlaces,
 } from '../services/osm';
 import {
+  getSubMissionStats,
   HomeBaseCoords,
   Mission,
   MissionIconKey,
@@ -38,6 +39,7 @@ interface WorldMapCanvasProps {
   customRoomNames?: Record<string, string>;
   playerMode: boolean;
   busyMissionId: string | null;
+  busySubMissionId: string | null;
   homeMissionCount: number;
   onSwitchToHome: () => void;
   onSelectMission: (id: string | null) => void;
@@ -45,6 +47,9 @@ interface WorldMapCanvasProps {
   onFinishMoveWorldPin: (mission: Mission, location: WorldLocation) => void;
   onCancelTargeting: () => void;
   onCompleteMission: (mission: Mission) => void;
+  onToggleSubMission: (mission: Mission, subMissionId: string) => void;
+  onAddSubMission: (mission: Mission, title: string) => void | Promise<void>;
+  onDeleteSubMission: (mission: Mission, subMissionId: string) => void;
   onEditMission: (mission: Mission) => void;
   onStartMoveToHome: (mission: Mission) => void;
   onStartMoveToWorld: (mission: Mission) => void;
@@ -86,6 +91,8 @@ function buildMissionDivIcon(mission: Mission, isSelected: boolean): L.DivIcon {
   const ringClass = isSelected ? 'animate-reticle-spin-fast' : 'animate-reticle-spin';
   const scale = isSelected ? 1.15 : 1;
   const glyph = getSvgGlyphForIcon(mission.icon);
+  const subStats = getSubMissionStats(mission);
+  const subColor = subStats.canCompleteMain ? '#38d9c0' : '#ffbe55';
 
   const html = `
     <div style="width:60px;height:64px;display:flex;align-items:center;justify-content:center;transform:scale(${scale});transition:transform 0.18s ease;">
@@ -108,6 +115,12 @@ function buildMissionDivIcon(mission: Mission, isSelected: boolean): L.DivIcon {
           <g transform="translate(-12, -22)">
             <circle cx="0" cy="0" r="5.8" fill="#ffbe55" stroke="#1b2136" stroke-width="1.5" />
             <text x="0" y="2.8" text-anchor="middle" fill="#1b2136" font-size="8.5" font-weight="900" font-family="Barlow Condensed, sans-serif">!</text>
+          </g>
+        ` : ''}
+        ${subStats.hasSubMissions ? `
+          <g transform="translate(0, 19)">
+            <rect x="-13" y="-6" width="26" height="12" rx="2.5" fill="#151a2e" stroke="${subColor}" stroke-width="1.3" />
+            <text x="0" y="2.5" text-anchor="middle" fill="${subColor}" font-size="7.4" font-weight="800" font-family="JetBrains Mono, monospace">${subStats.completed}/${subStats.total}</text>
           </g>
         ` : ''}
       </svg>
@@ -154,6 +167,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
   customRoomNames,
   playerMode,
   busyMissionId,
+  busySubMissionId,
   homeMissionCount,
   onSwitchToHome,
   onSelectMission,
@@ -161,6 +175,9 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
   onFinishMoveWorldPin,
   onCancelTargeting,
   onCompleteMission,
+  onToggleSubMission,
+  onAddSubMission,
+  onDeleteSubMission,
   onEditMission,
   onStartMoveToHome,
   onStartMoveToWorld,
@@ -639,8 +656,8 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
         <div
           className={
             isCompact
-              ? 'absolute left-2.5 right-2.5 bottom-2.5 z-[470]'
-              : 'absolute right-16 bottom-6 z-[470]'
+              ? 'absolute left-2.5 right-2.5 bottom-2.5 z-[470] max-h-[75dvh] overflow-y-auto'
+              : 'absolute right-16 bottom-6 z-[470] max-h-[calc(100%-88px)] overflow-y-auto'
           }
           onClick={(e) => e.stopPropagation()}
         >
@@ -650,8 +667,12 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
             customRoomNames={customRoomNames}
             playerMode={playerMode}
             isBusy={busyMissionId === selectedMission.id}
+            busySubMissionId={busySubMissionId}
             fullWidth={isCompact}
             onComplete={onCompleteMission}
+            onToggleSubMission={onToggleSubMission}
+            onAddSubMission={onAddSubMission}
+            onDeleteSubMission={onDeleteSubMission}
             onEdit={onEditMission}
             onStartMove={onStartMoveToWorld}
             onUnpin={onUnpinMission}
@@ -670,7 +691,11 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
           <UnpinnedTray
             unpinnedMissions={unpinnedMissions}
             playerMode={playerMode}
+            busySubMissionId={busySubMissionId}
             onComplete={onCompleteMission}
+            onToggleSubMission={onToggleSubMission}
+            onAddSubMission={onAddSubMission}
+            onDeleteSubMission={onDeleteSubMission}
             onPinToHome={onStartMoveToHome}
             onPinToWorld={onStartMoveToWorld}
             onCreateUnpinned={onCreateUnpinned}

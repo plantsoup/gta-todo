@@ -6,6 +6,7 @@ export interface PassedBannerData {
   hearts: 1 | 2 | 3;
   appreciationLine: string;
   allCleared?: boolean;
+  subMissionCount?: number;
 }
 
 interface MissionPassedOverlayProps {
@@ -44,7 +45,11 @@ export const MissionPassedOverlay: React.FC<MissionPassedOverlayProps> = ({
       {/* Main Centered GTA Celebration Banner */}
       <div className="relative text-center px-6 py-8 max-w-2xl animate-mission-passed">
         <div className="inline-block px-3 py-1 mb-3 bg-[#f46ea7]/20 border border-[#f46ea7]/50 text-[#f46ea7] font-mono-hud text-xs uppercase tracking-[0.25em]">
-          {data.allCleared ? '100% HOME SECTOR CLEARED' : 'OBJECTIVE COMPLETE'}
+          {data.allCleared
+            ? '100% HOME SECTOR CLEARED'
+            : data.subMissionCount && data.subMissionCount > 0
+            ? `ALL ${data.subMissionCount} SUB-MISSIONS CLEARED`
+            : 'OBJECTIVE COMPLETE'}
         </div>
 
         <h2

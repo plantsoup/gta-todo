@@ -3,6 +3,7 @@ import {
   LocalPinOverride,
   Mission,
   MissionIconKey,
+  SubMission,
   TodoistProject,
   TodoistSection,
   TodoistTask,
@@ -166,6 +167,8 @@ export function findRoomAtPoint(x: number, y: number): string | null {
 
 /**
  * Convert Todoist tasks into interactive Mission objects with pin positions.
+ * Todoist subtasks (tasks whose parent_id resolves to an active fetched task)
+ * are attached as SubMissions on their root parent mission.
  */
 export function mapTodoistTasksToMissions(
   tasks: TodoistTask[],
@@ -178,10 +181,53 @@ export function mapTodoistTasksToMissions(
   const sectionMap = new Map(sections.map((s) => [s.id, s.name]));
   const roomOccupancy: Record<string, number> = {};
 
-  return tasks.map((task) => {
+  // Separate top-level tasks from Todoist subtasks (walking up nested parent chains)
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const rootTasks: TodoistTask[] = [];
+  const subtasksByRootId = new Map<string, TodoistTask[]>();
+
+  for (const task of tasks) {
+    let cursor = task;
+    const seen = new Set<string>([task.id]);
+    while (cursor.parent_id && taskById.has(cursor.parent_id) && !seen.has(cursor.parent_id)) {
+      seen.add(cursor.parent_id);
+      cursor = taskById.get(cursor.parent_id)!;
+    }
+
+    if (cursor.id !== task.id) {
+      const list = subtasksByRootId.get(cursor.id) || [];
+      list.push(task);
+      subtasksByRootId.set(cursor.id, list);
+    } else {
+      rootTasks.push(task);
+    }
+  }
+
+  const buildSubMissions = (parentId: string, override?: LocalPinOverride): SubMission[] | undefined => {
+    const activeTodoistSubs = (subtasksByRootId.get(parentId) || [])
+      .slice()
+      .sort((a, b) => (a.child_order ?? a.order ?? 0) - (b.child_order ?? b.order ?? 0))
+      .map<SubMission>((sub) => ({
+        id: sub.id,
+        todoistId: sub.id,
+        title: sub.content,
+        isCompleted: Boolean(sub.is_completed || sub.checked),
+      }));
+
+    const activeIds = new Set(activeTodoistSubs.map((s) => s.todoistId || s.id));
+    const rememberedCompleted = (override?.completedSubMissions || []).filter(
+      (s) => s.isCompleted && !activeIds.has(s.todoistId || s.id)
+    );
+
+    const combined = [...activeTodoistSubs, ...rememberedCompleted];
+    return combined.length > 0 ? combined : undefined;
+  };
+
+  return rootTasks.map((task) => {
     const override = overrides[task.id];
     const sectionName = task.section_id ? sectionMap.get(task.section_id) : undefined;
     const priority = (task.priority || 1) as 1 | 2 | 3 | 4;
+    const subMissions = buildSubMissions(task.id, override);
 
     // Respect explicit user overrides: unpinned, outside (world), or pinned room
     if (override?.mode === 'unpinned') {
@@ -206,6 +252,7 @@ export function mapTodoistTasksToMissions(
         isCompleted: Boolean(task.is_completed || task.checked),
         createdAt: task.added_at || task.created_at || new Date().toISOString(),
         appreciationNote: override.appreciationNote,
+        subMissions,
       };
     }
 
@@ -231,6 +278,7 @@ export function mapTodoistTasksToMissions(
         isCompleted: Boolean(task.is_completed || task.checked),
         createdAt: task.added_at || task.created_at || new Date().toISOString(),
         appreciationNote: override.appreciationNote,
+        subMissions,
       };
     }
 
@@ -272,6 +320,7 @@ export function mapTodoistTasksToMissions(
       isCompleted: Boolean(task.is_completed || task.checked),
       createdAt: task.added_at || task.created_at || new Date().toISOString(),
       appreciationNote: override?.appreciationNote,
+      subMissions,
     };
   });
 }

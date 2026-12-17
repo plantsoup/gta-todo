@@ -125,6 +125,7 @@ export interface CreateTodoistTaskInput {
   content: string;
   description?: string;
   project_id?: string;
+  parent_id?: string;
   priority?: 1 | 2 | 3 | 4;
   due_string?: string;
   labels?: string[];
@@ -138,7 +139,11 @@ export async function createTodoistTask(
     content: input.content,
   };
   if (input.description !== undefined) payload.description = input.description;
-  if (input.project_id) payload.project_id = input.project_id;
+  if (input.parent_id) {
+    payload.parent_id = input.parent_id;
+  } else if (input.project_id) {
+    payload.project_id = input.project_id;
+  }
   if (input.priority) payload.priority = input.priority;
   if (input.due_string?.trim()) payload.due_string = input.due_string.trim();
   if (input.labels && input.labels.length > 0) payload.labels = input.labels;

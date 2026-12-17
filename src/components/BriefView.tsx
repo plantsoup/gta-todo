@@ -6,6 +6,7 @@ import {
   Globe,
   Heart,
   Home,
+  Lock,
   MapPin,
   Pencil,
   PinOff,
@@ -14,8 +15,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { getRoomName, ROOMS, ROOM_BY_ID } from '../data/floorplan';
-import { getMissionLocationKind, Mission } from '../types/mission';
+import {
+  getMissionLocationKind,
+  getSubMissionStats,
+  Mission,
+} from '../types/mission';
 import { MissionIcon } from './MissionIcon';
+import { SubMissionList } from './SubMissionList';
 
 interface BriefViewProps {
   missions: Mission[];
@@ -23,11 +29,15 @@ interface BriefViewProps {
   customRoomNames?: Record<string, string>;
   playerMode: boolean;
   busyMissionId: string | null;
+  busySubMissionId: string | null;
   onLocateOnMap: (mission: Mission) => void;
   onPinToHome: (mission: Mission) => void;
   onPinToWorld: (mission: Mission) => void;
   onUnpin: (mission: Mission) => void;
   onComplete: (mission: Mission) => void;
+  onToggleSubMission: (mission: Mission, subMissionId: string) => void;
+  onAddSubMission: (mission: Mission, title: string) => void | Promise<void>;
+  onDeleteSubMission: (mission: Mission, subMissionId: string) => void;
   onEdit: (mission: Mission) => void;
   onDelete: (mission: Mission) => void;
   onCreateNew: () => void;
@@ -42,11 +52,15 @@ export const BriefView: React.FC<BriefViewProps> = ({
   customRoomNames,
   playerMode,
   busyMissionId,
+  busySubMissionId,
   onLocateOnMap,
   onPinToHome,
   onPinToWorld,
   onUnpin,
   onComplete,
+  onToggleSubMission,
+  onAddSubMission,
+  onDeleteSubMission,
   onEdit,
   onDelete,
   onCreateNew,
@@ -63,12 +77,14 @@ export const BriefView: React.FC<BriefViewProps> = ({
   const counts = useMemo(() => {
     let world = 0;
     let unpinned = 0;
+    let subRemaining = 0;
     for (const m of activeMissions) {
       const kind = getMissionLocationKind(m);
       if (kind === 'world') world += 1;
       else if (kind === 'unpinned') unpinned += 1;
+      subRemaining += getSubMissionStats(m).remaining;
     }
-    return { world, unpinned };
+    return { world, unpinned, subRemaining };
   }, [activeMissions]);
 
   const filtered = useMemo(() => {
@@ -98,7 +114,8 @@ export const BriefView: React.FC<BriefViewProps> = ({
           m.description.toLowerCase().includes(q) ||
           roomName.includes(q) ||
           placeName.includes(q) ||
-          m.labels.some((l) => l.toLowerCase().includes(q))
+          m.labels.some((l) => l.toLowerCase().includes(q)) ||
+          (m.subMissions || []).some((s) => s.title.toLowerCase().includes(q))
         );
       })
       .sort((a, b) => b.priority - a.priority || b.hearts - a.hearts);
@@ -127,8 +144,13 @@ export const BriefView: React.FC<BriefViewProps> = ({
             </h1>
             <p className="text-sm text-slate-400 mt-1.5">
               {activeMissions.length} active{' '}
-              {activeMissions.length === 1 ? 'mission' : 'missions'} across {ROOMS.length} house
-              zones, OpenStreetMap errands, and unpinned tasks.
+              {activeMissions.length === 1 ? 'mission' : 'missions'}
+              {counts.subRemaining > 0
+                ? ` (${counts.subRemaining} sub-${
+                    counts.subRemaining === 1 ? 'mission' : 'missions'
+                  } left to unlock)`
+                : ''}{' '}
+              across {ROOMS.length} house zones, OpenStreetMap errands, and unpinned tasks.
             </p>
           </div>
 
@@ -226,6 +248,8 @@ export const BriefView: React.FC<BriefViewProps> = ({
                   : 'Unpinned';
               const isUrgent = mission.priority === 4;
               const isBusy = busyMissionId === mission.id;
+              const subStats = getSubMissionStats(mission);
+              const isLockedBySubs = !subStats.canCompleteMain;
 
               return (
                 <div
@@ -322,18 +346,48 @@ export const BriefView: React.FC<BriefViewProps> = ({
                         </span>
                       )}
                     </div>
+
+                    {/* Sub-Missions Checklist */}
+                    <SubMissionList
+                      mission={mission}
+                      playerMode={playerMode}
+                      busySubMissionId={busySubMissionId}
+                      onToggleSubMission={onToggleSubMission}
+                      onAddSubMission={onAddSubMission}
+                      onDeleteSubMission={onDeleteSubMission}
+                    />
                   </div>
 
                   {/* Card Footer */}
                   <div className="px-4 py-3 bg-[#191f34] border-t border-white/8 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
-                        disabled={isBusy}
+                        disabled={isBusy || isLockedBySubs}
                         onClick={() => onComplete(mission)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#f46ea7] hover:bg-[#ff7eb6] disabled:opacity-50 text-[#151a2e] font-gta font-extrabold text-[15px] uppercase tracking-wider cursor-pointer"
+                        title={
+                          isLockedBySubs
+                            ? `Complete ${subStats.remaining} remaining sub-${
+                                subStats.remaining === 1 ? 'mission' : 'missions'
+                              } first`
+                            : 'Complete mission'
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-gta font-extrabold text-[15px] uppercase tracking-wider ${
+                          isLockedBySubs
+                            ? 'bg-white/6 border border-[#ffbe55]/40 text-[#ffbe55]/90 cursor-not-allowed'
+                            : 'bg-[#f46ea7] hover:bg-[#ff7eb6] disabled:opacity-50 text-[#151a2e] cursor-pointer'
+                        }`}
                       >
-                        <Check size={14} strokeWidth={3} />
-                        {isBusy ? 'SYNC...' : 'COMPLETE'}
+                        {isLockedBySubs ? (
+                          <>
+                            <Lock size={13} strokeWidth={2.6} />
+                            {subStats.remaining} LEFT
+                          </>
+                        ) : (
+                          <>
+                            <Check size={14} strokeWidth={3} />
+                            {isBusy ? 'SYNC...' : 'COMPLETE'}
+                          </>
+                        )}
                       </button>
 
                       {kind !== 'unpinned' ? (

@@ -14,6 +14,10 @@ A **Grand Theft Auto VI / Send Him GTA Missions**-style interactive home mission
 - **Unpinned Missions**:
   - Create tasks without a map pin (`UNPINNED`), or unpin any house/outside mission with one click while keeping it active in Todoist, `BRIEF`, and the **Unpinned** tray.
   - Complete unpinned missions directly or pin them later to either the **House** or **Outside (OSM)** map.
+- **Sub-Missions (Required to Close Main Mission)**:
+  - Attach multi-step sub-missions to any House, Outside (OSM), or Unpinned mission via the Mission Modal or quick inline `+ ADD SUB-MISSION` controls.
+  - All sub-missions must be checked off before the main **MISSION COMPLETE** button unlocks — enforced across the map cards, Brief view, Unpinned tray, and Player Mode share links.
+  - Syncs natively with Todoist subtasks (`parent_id`) when connected.
 - **Live Todoist Sync (`api.todoist.com/api/v1`)**:
   - Pulls projects, sections, and active tasks directly from Todoist.
   - Auto-pins tasks to rooms via Todoist labels (`@kitchen`, `@garage-office`, `@utility-room`, `@small-bathroom`, `@outside`, etc.), section names, or smart keyword matching.

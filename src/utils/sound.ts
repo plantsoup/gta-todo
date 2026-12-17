@@ -59,6 +59,69 @@ export function playPinDrop(enabled: boolean): void {
 }
 
 /**
+ * Crisp GTA checkpoint chime when completing a sub-mission.
+ */
+export function playSubMissionCheck(enabled: boolean): void {
+  if (!enabled) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const notes = [
+    { freq: 587.33, start: 0.0, dur: 0.08, vol: 0.06 }, // D5
+    { freq: 880.0, start: 0.055, dur: 0.12, vol: 0.07 }, // A5
+  ];
+
+  for (const n of notes) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(n.freq, now + n.start);
+
+    gain.gain.setValueAtTime(0.001, now + n.start);
+    gain.gain.linearRampToValueAtTime(n.vol, now + n.start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + n.start + n.dur);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + n.start);
+    osc.stop(now + n.start + n.dur + 0.02);
+  }
+}
+
+/**
+ * Brighter 3-note "main mission unlocked!" cue when all sub-missions are done.
+ */
+export function playSubMissionAllCleared(enabled: boolean): void {
+  if (!enabled) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const notes = [
+    { freq: 523.25, start: 0.0, dur: 0.11, vol: 0.065 },  // C5
+    { freq: 659.25, start: 0.07, dur: 0.13, vol: 0.07 },  // E5
+    { freq: 1046.5, start: 0.14, dur: 0.28, vol: 0.085 }, // C6
+  ];
+
+  for (const n of notes) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(n.freq, now + n.start);
+
+    gain.gain.setValueAtTime(0.001, now + n.start);
+    gain.gain.linearRampToValueAtTime(n.vol, now + n.start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + n.start + n.dur);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + n.start);
+    osc.stop(now + n.start + n.dur + 0.02);
+  }
+}
+
+/**
  * Iconic Vice / GTA-inspired warm synth-brass triumph chord on Mission Passed!
  */
 export function playMissionPassed(enabled: boolean): void {

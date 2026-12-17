@@ -1,5 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Globe, Heart, Home, PinOff, Search, Sparkles, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Globe,
+  Heart,
+  Home,
+  ListChecks,
+  PinOff,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { getRoomName, MISSION_PRESETS, ROOMS } from '../data/floorplan';
 import { OsmSearchResult, searchOsmPlaces } from '../services/osm';
 import {
@@ -7,6 +21,7 @@ import {
   LocationKind,
   Mission,
   MissionIconKey,
+  SubMission,
   TodoistProject,
   WorldLocation,
   getMissionLocationKind,
@@ -25,6 +40,7 @@ export interface MissionFormValues {
   icon: MissionIconKey;
   projectId?: string;
   appreciationNote: string;
+  subMissions: SubMission[];
 }
 
 interface MissionModalProps {
@@ -76,11 +92,14 @@ export const MissionModal: React.FC<MissionModalProps> = ({
   const [icon, setIcon] = useState<MissionIconKey>('sparkles');
   const [projectId, setProjectId] = useState('');
   const [appreciationNote, setAppreciationNote] = useState('');
+  const [subMissions, setSubMissions] = useState<SubMission[]>([]);
+  const [newSubTitle, setNewSubTitle] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
     setOsmResults([]);
     setOsmQuery('');
+    setNewSubTitle('');
 
     if (editingMission) {
       const kind = getMissionLocationKind(editingMission);
@@ -96,6 +115,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       setIcon(editingMission.icon);
       setProjectId(editingMission.projectId || defaultProjectId || '');
       setAppreciationNote(editingMission.appreciationNote || '');
+      setSubMissions((editingMission.subMissions || []).map((s) => ({ ...s })));
     } else {
       const kind =
         initialLocationKind ||
@@ -120,6 +140,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       );
       setProjectId(defaultProjectId || '');
       setAppreciationNote('');
+      setSubMissions([]);
     }
   }, [
     isOpen,
@@ -145,6 +166,31 @@ export const MissionModal: React.FC<MissionModalProps> = ({
     }
   };
 
+  const handleAddDraftSubMission = () => {
+    const trimmed = newSubTitle.trim();
+    if (!trimmed) return;
+    setSubMissions((prev) => [
+      ...prev,
+      {
+        id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: trimmed,
+        isCompleted: false,
+      },
+    ]);
+    setNewSubTitle('');
+  };
+
+  const handleMoveSubMission = (index: number, direction: -1 | 1) => {
+    setSubMissions((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -159,6 +205,17 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       };
     }
 
+    const cleanedSubs = subMissions
+      .map((s) => ({ ...s, title: s.title.trim() }))
+      .filter((s) => s.title.length > 0);
+    if (newSubTitle.trim()) {
+      cleanedSubs.push({
+        id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: newSubTitle.trim(),
+        isCompleted: false,
+      });
+    }
+
     onSubmit({
       title: title.trim(),
       description: description.trim(),
@@ -171,6 +228,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       icon,
       projectId: projectId || undefined,
       appreciationNote: appreciationNote.trim(),
+      subMissions: cleanedSubs,
     });
   };
 
@@ -225,6 +283,13 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                     setHearts(preset.hearts);
                     setPriority(preset.priority);
                     setIcon(preset.icon);
+                    setSubMissions(
+                      (preset.subMissions || []).map((st, idx) => ({
+                        id: `sub-preset-${Date.now()}-${idx}`,
+                        title: st,
+                        isCompleted: false,
+                      }))
+                    );
                   }}
                   className="text-xs px-2.5 py-1 bg-white/6 hover:bg-[#f46ea7]/20 hover:text-pink-200 border border-white/10 text-slate-200 transition cursor-pointer"
                 >
@@ -323,6 +388,133 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               placeholder="Add extra mission intel or checklist notes..."
               className="w-full px-3 py-2 bg-[#151a2e] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#f46ea7]"
             />
+          </div>
+
+          {/* Sub-Missions Editor (all required to close main mission) */}
+          <div className="p-3 bg-[#151a2e] border border-white/12 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-mono-hud uppercase text-[#ffbe55]">
+                <ListChecks size={13} />
+                SUB-MISSIONS ({subMissions.length})
+              </label>
+              <span className="text-[10px] font-mono-hud text-slate-400">
+                REQUIRED TO CLOSE MAIN MISSION
+              </span>
+            </div>
+
+            {subMissions.length > 0 && (
+              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                {subMissions.map((sub, idx) => (
+                  <div
+                    key={sub.id}
+                    className="flex items-center gap-1.5 bg-[#1b223a] border border-white/10 px-2 py-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSubMissions((prev) =>
+                          prev.map((item) =>
+                            item.id === sub.id
+                              ? {
+                                  ...item,
+                                  isCompleted: !item.isCompleted,
+                                  completedAt: !item.isCompleted
+                                    ? new Date().toISOString()
+                                    : undefined,
+                                }
+                              : item
+                          )
+                        )
+                      }
+                      title={sub.isCompleted ? 'Mark incomplete' : 'Mark complete'}
+                      className={`w-4 h-4 shrink-0 flex items-center justify-center border transition cursor-pointer ${
+                        sub.isCompleted
+                          ? 'bg-[#38d9c0] border-[#38d9c0] text-[#14192c]'
+                          : 'bg-[#12172a] border-white/30 hover:border-[#f46ea7]'
+                      }`}
+                    >
+                      {sub.isCompleted && <Check size={11} strokeWidth={3.2} />}
+                    </button>
+
+                    <input
+                      type="text"
+                      value={sub.title}
+                      onChange={(e) =>
+                        setSubMissions((prev) =>
+                          prev.map((item) =>
+                            item.id === sub.id ? { ...item, title: e.target.value } : item
+                          )
+                        )
+                      }
+                      className={`flex-1 min-w-0 bg-transparent text-xs focus:outline-none ${
+                        sub.isCompleted ? 'line-through text-slate-400' : 'text-white'
+                      }`}
+                    />
+
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => handleMoveSubMission(idx, -1)}
+                        title="Move up"
+                        className="p-1 text-slate-400 hover:text-white disabled:opacity-25 cursor-pointer"
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === subMissions.length - 1}
+                        onClick={() => handleMoveSubMission(idx, 1)}
+                        title="Move down"
+                        className="p-1 text-slate-400 hover:text-white disabled:opacity-25 cursor-pointer"
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSubMissions((prev) => prev.filter((item) => item.id !== sub.id))
+                        }
+                        title="Delete sub-mission"
+                        className="p-1 text-slate-400 hover:text-rose-300 cursor-pointer"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={newSubTitle}
+                onChange={(e) => setNewSubTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddDraftSubMission();
+                  }
+                }}
+                placeholder="Add a sub-mission step and press Enter..."
+                className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#1c233b] border border-white/12 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#ffbe55]"
+              />
+              <button
+                type="button"
+                onClick={handleAddDraftSubMission}
+                disabled={!newSubTitle.trim()}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#ffbe55] hover:bg-[#ffd07d] disabled:opacity-40 text-[#151a2e] font-gta font-extrabold text-[14px] uppercase tracking-wider cursor-pointer shrink-0"
+              >
+                <Plus size={13} strokeWidth={3} />
+                ADD
+              </button>
+            </div>
+            {isTodoistConnected && (
+              <p className="text-[10.5px] text-slate-400">
+                Synced as native Todoist subtasks under this task.
+              </p>
+            )}
           </div>
 
           {/* Conditional Location Details */}

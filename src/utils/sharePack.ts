@@ -13,6 +13,7 @@ export interface SharedMissionPack {
     p: 1 | 2 | 3 | 4; // priority
     i: MissionIconKey; // icon
     due?: string;
+    sm?: Array<{ t: string; c?: 1 }>; // sub-missions
   }>;
 }
 
@@ -39,6 +40,10 @@ export function encodeMissionPack(senderName: string, missions: Mission[]): stri
         p: m.priority,
         i: m.icon,
         due: m.dueString,
+        sm:
+          m.subMissions && m.subMissions.length > 0
+            ? m.subMissions.map((s) => (s.isCompleted ? { t: s.title, c: 1 } : { t: s.title }))
+            : undefined,
       })),
   };
 
@@ -80,6 +85,17 @@ export function decodeMissionPack(encoded: string): {
       dueString: item.due,
       isCompleted: false,
       createdAt: now,
+      subMissions:
+        Array.isArray(item.sm) && item.sm.length > 0
+          ? item.sm
+              .filter((s) => s && typeof s.t === 'string' && s.t.trim())
+              .map((s, sIdx) => ({
+                id: `shared-${idx}-sub-${sIdx}-${Date.now()}`,
+                title: s.t,
+                isCompleted: Boolean(s.c),
+                completedAt: s.c ? now : undefined,
+              }))
+          : undefined,
     }));
 
     return {

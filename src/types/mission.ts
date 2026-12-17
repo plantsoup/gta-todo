@@ -50,6 +50,24 @@ export interface RoomDef {
   keywords: string[];
 }
 
+export interface SubMission {
+  id: string;
+  /** If synced with Todoist, this equals the Todoist subtask ID */
+  todoistId?: string;
+  title: string;
+  isCompleted: boolean;
+  completedAt?: string;
+}
+
+export interface SubMissionStats {
+  total: number;
+  completed: number;
+  remaining: number;
+  hasSubMissions: boolean;
+  canCompleteMain: boolean;
+  percent: number;
+}
+
 export interface Mission {
   id: string;
   /** If synced with Todoist, this equals the Todoist task ID */
@@ -81,6 +99,8 @@ export interface Mission {
   createdAt: string;
   /** Custom flavor override like "Sarah will appreciate this" */
   appreciationNote?: string;
+  /** Sub-missions that must all be completed before closing the main mission */
+  subMissions?: SubMission[];
 }
 
 export interface LocalPinOverride {
@@ -92,6 +112,8 @@ export interface LocalPinOverride {
   hearts?: 1 | 2 | 3;
   icon?: MissionIconKey;
   appreciationNote?: string;
+  /** Completed Todoist subtasks remembered locally across syncs while parent remains open */
+  completedSubMissions?: SubMission[];
 }
 
 export interface CompletedLogEntry {
@@ -102,6 +124,8 @@ export interface CompletedLogEntry {
   placeName?: string;
   hearts: 1 | 2 | 3;
   completedAt: string;
+  subMissionCount?: number;
+  subMissions?: SubMission[];
 }
 
 export interface TodoistProject {
@@ -127,6 +151,9 @@ export interface TodoistTask {
   id: string;
   project_id: string;
   section_id?: string | null;
+  parent_id?: string | null;
+  child_order?: number;
+  order?: number;
   content: string;
   description: string;
   is_completed?: boolean;
@@ -168,4 +195,19 @@ export function getMissionLocationKind(mission: Mission): LocationKind {
     return 'home';
   }
   return 'unpinned';
+}
+
+export function getSubMissionStats(mission: Mission): SubMissionStats {
+  const subs = mission.subMissions ?? [];
+  const total = subs.length;
+  const completed = subs.filter((s) => s.isCompleted).length;
+  const remaining = total - completed;
+  return {
+    total,
+    completed,
+    remaining,
+    hasSubMissions: total > 0,
+    canCompleteMain: remaining === 0,
+    percent: total === 0 ? 100 : Math.round((completed / total) * 100),
+  };
 }

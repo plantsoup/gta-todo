@@ -31,6 +31,17 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     [missions]
   );
 
+  const activeSubMissionCounts = useMemo(() => {
+    let total = 0;
+    let done = 0;
+    for (const m of activeMissions) {
+      const subs = m.subMissions ?? [];
+      total += subs.length;
+      done += subs.filter((s) => s.isCompleted).length;
+    }
+    return { total, done, remaining: total - done };
+  }, [activeMissions]);
+
   const totalHearts = useMemo(
     () => completedLog.reduce((sum, entry) => sum + entry.hearts, 0),
     [completedLog]
@@ -165,6 +176,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="text-xs font-mono-hud text-slate-400 mt-2">
               {completedLog.length} {completedLog.length === 1 ? 'MISSION' : 'MISSIONS'} PASSED ·{' '}
               {activeMissions.length} REMAINING
+              {activeSubMissionCounts.total > 0 && (
+                <>
+                  {' '}
+                  · {activeSubMissionCounts.done}/{activeSubMissionCounts.total} SUB-MISSIONS
+                </>
+              )}
             </div>
           </div>
 
@@ -274,7 +291,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       <div className="font-gta font-bold text-[17px] uppercase text-white leading-tight truncate">
                         {entry.title}
                       </div>
-                      <div className="mt-1 flex items-center gap-2 text-[11px] font-mono-hud text-slate-400">
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-mono-hud text-slate-400">
                         <span className="text-[#f46ea7] font-bold">
                           +{'♥'.repeat(entry.hearts)}
                         </span>
@@ -284,6 +301,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                               ? getRoomName(entry.roomId, customRoomNames)
                               : 'Unpinned')}
                         </span>
+                        {entry.subMissionCount && entry.subMissionCount > 0 ? (
+                          <span className="px-1.5 py-0.2 bg-[#38d9c0]/15 text-[#38d9c0] text-[10px]">
+                            {entry.subMissionCount}/{entry.subMissionCount} SUBS
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                     <button

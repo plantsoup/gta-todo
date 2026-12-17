@@ -24,6 +24,24 @@ export const INITIAL_DEMO_MISSIONS: Mission[] = [
     dueDate: today,
     isCompleted: false,
     createdAt: new Date(Date.now() - 3600_000 * 5).toISOString(),
+    subMissions: [
+      {
+        id: 'demo-garage-1-sub-1',
+        title: 'Tidy monitor & USB-C cables',
+        isCompleted: true,
+        completedAt: new Date(Date.now() - 1800_000).toISOString(),
+      },
+      {
+        id: 'demo-garage-1-sub-2',
+        title: 'Close stale browser tabs',
+        isCompleted: false,
+      },
+      {
+        id: 'demo-garage-1-sub-3',
+        title: 'Push final build & release',
+        isCompleted: false,
+      },
+    ],
   },
   {
     id: 'demo-kitchen-1',
@@ -40,6 +58,18 @@ export const INITIAL_DEMO_MISSIONS: Mission[] = [
     dueDate: today,
     isCompleted: false,
     createdAt: new Date(Date.now() - 3600_000 * 4).toISOString(),
+    subMissions: [
+      {
+        id: 'demo-kitchen-1-sub-1',
+        title: 'Empty clean dishwasher rack',
+        isCompleted: false,
+      },
+      {
+        id: 'demo-kitchen-1-sub-2',
+        title: 'Restock beans & brew fresh pot',
+        isCompleted: false,
+      },
+    ],
   },
   {
     id: 'demo-utility-1',
@@ -171,6 +201,23 @@ export const INITIAL_DEMO_MISSIONS: Mission[] = [
     dueString: 'Tomorrow',
     isCompleted: false,
     createdAt: new Date(Date.now() - 3600_000 * 3).toISOString(),
+    subMissions: [
+      {
+        id: 'demo-world-2-sub-1',
+        title: 'Grab milk, eggs & oat milk',
+        isCompleted: false,
+      },
+      {
+        id: 'demo-world-2-sub-2',
+        title: 'Pick up sourdough loaf',
+        isCompleted: false,
+      },
+      {
+        id: 'demo-world-2-sub-3',
+        title: 'Restock fresh veggies',
+        isCompleted: false,
+      },
+    ],
   },
   // Unpinned general mission (no map pin until you want one!)
   {
@@ -186,5 +233,18 @@ export const INITIAL_DEMO_MISSIONS: Mission[] = [
     dueString: 'This week',
     isCompleted: false,
     createdAt: new Date(Date.now() - 3600_000 * 7).toISOString(),
+    subMissions: [
+      {
+        id: 'demo-unpinned-1-sub-1',
+        title: 'Check calendar availability',
+        isCompleted: true,
+        completedAt: new Date(Date.now() - 3600_000).toISOString(),
+      },
+      {
+        id: 'demo-unpinned-1-sub-2',
+        title: 'Confirm booking slot with clinic',
+        isCompleted: false,
+      },
+    ],
   },
 ];
