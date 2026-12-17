@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">HOME VI</string>
+    <string name="title_activity_main">HOME VI</string>
+    <string name="package_name">com.homevi.missions</string>
+    <string name="custom_url_scheme">com.homevi.missions</string>
+</resources>

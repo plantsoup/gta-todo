@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Geolocation } from '@capacitor/geolocation';
 import L from 'leaflet';
 import {
   Crosshair,
@@ -432,21 +434,43 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     mapRef.current?.flyTo([result.lat, result.lng], 16, { duration: 0.7 });
   };
 
-  const handleUseMyLocation = () => {
+  const handleUseMyLocation = async () => {
+    const focusOnCoords = async (lat: number, lng: number) => {
+      mapRef.current?.flyTo([lat, lng], 15, { duration: 0.7 });
+      const label = await reverseGeocodeOsm(lat, lng);
+      setFocusedPlace({
+        placeId: 'gps',
+        name: label,
+        displayName: label,
+        lat,
+        lng,
+      });
+    };
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const perm = await Geolocation.checkPermissions();
+        if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
+          const requested = await Geolocation.requestPermissions();
+          if (requested.location !== 'granted' && requested.coarseLocation !== 'granted') {
+            return;
+          }
+        }
+        const pos = await Geolocation.getCurrentPosition({
+          enableHighAccuracy: true,
+          timeout: 10000,
+        });
+        await focusOnCoords(pos.coords.latitude, pos.coords.longitude);
+      } catch {
+        // Location unavailable or permission denied
+      }
+      return;
+    }
+
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        mapRef.current?.flyTo([lat, lng], 15, { duration: 0.7 });
-        const label = await reverseGeocodeOsm(lat, lng);
-        setFocusedPlace({
-          placeId: 'gps',
-          name: label,
-          displayName: label,
-          lat,
-          lng,
-        });
+      (pos) => {
+        focusOnCoords(pos.coords.latitude, pos.coords.longitude);
       },
       () => {},
       { enableHighAccuracy: true, timeout: 8000 }

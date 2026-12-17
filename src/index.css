@@ -39,6 +39,14 @@
   font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 
+.safe-area-top {
+  padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+}
+
+.safe-area-bottom {
+  padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
 /* OpenStreetMap Leaflet GTA VI Vice-City styling */
 .leaflet-container {
   background: #2997ca !important;

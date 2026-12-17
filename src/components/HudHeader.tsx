@@ -59,7 +59,8 @@ export const HudHeader: React.FC<HudHeaderProps> = ({
   ];
 
   return (
-    <header className="relative z-30 h-14 sm:h-15 w-full max-w-full bg-[#151a2e]/95 backdrop-blur-md border-b border-white/10 px-2.5 sm:px-5 flex items-center justify-between gap-2 shadow-[0_6px_28px_rgba(8,12,24,0.45)] shrink-0">
+    <header className="safe-area-top relative z-30 w-full max-w-full bg-[#151a2e]/95 backdrop-blur-md border-b border-white/10 shadow-[0_6px_28px_rgba(8,12,24,0.45)] shrink-0">
+      <div className="h-14 sm:h-15 w-full px-2.5 sm:px-5 flex items-center justify-between gap-2">
       {/* Left Brand Mark */}
       <div className="flex items-center gap-2 min-w-0">
         <div className="w-8 h-8 sm:w-9 sm:h-9 bg-gradient-to-br from-[#f46ea7] via-[#ff8b94] to-[#ffbe55] flex items-center justify-center shadow-[0_0_18px_rgba(244,110,167,0.4)] shrink-0">
@@ -222,6 +223,7 @@ export const HudHeader: React.FC<HudHeaderProps> = ({
           {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} className="text-slate-500" />}
         </button>
       </div>
+      </div>
     </header>
   );
 };
@@ -249,7 +251,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   ];
 
   return (
-    <nav className="md:hidden relative z-30 shrink-0 bg-[#151a2e]/97 backdrop-blur-md border-t border-white/12 grid grid-cols-3 pb-[env(safe-area-inset-bottom)]">
+    <nav className="safe-area-bottom md:hidden relative z-30 shrink-0 bg-[#151a2e]/97 backdrop-blur-md border-t border-white/12 grid grid-cols-3">
       {items.map((item) => {
         const isActive = activeTab === item.id;
         return (

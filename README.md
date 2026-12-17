@@ -51,3 +51,16 @@ Or with Docker Compose:
 docker compose up -d --build
 ```
 
+## Android App (Capacitor + GitHub Actions)
+
+This repository includes a Capacitor Android project (`android/`) and an automated GitHub Actions workflow (`.github/workflows/android-apk.yml`) that builds an installable `.apk` on every push to `main`, every `v*` tag, or manual `workflow_dispatch` run.
+
+- **Download & install**: Open the **Actions → Build Android APK** workflow run on GitHub and download the `home-vi-missions-apk-*` artifact containing the sideloadable `*-debug.apk` (no keystore setup needed).
+- **Optional signed release builds**: Add repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` to also produce a signed `*-release.apk`.
+- **Optional public share URL**: Set repository variable `PUBLIC_WEB_URL` (or configure it inside the app's Share modal) so shared Player Mode links point to your hosted web instance.
+- **Sync local web changes to Android**:
+
+```bash
+npm run android:sync
+```
+

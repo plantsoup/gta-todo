@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { BriefView } from './components/BriefView';
 import { HomeMapCanvas } from './components/HomeMapCanvas';
 import { HudHeader, MobileBottomNav } from './components/HudHeader';
@@ -307,6 +309,46 @@ export default function App() {
     shareModalOpen,
     selectedMissionId,
   ]);
+
+  // Android hardware / gesture back button support in Capacitor native builds
+  const backHandlerRef = useRef<() => void>(() => {});
+  backHandlerRef.current = () => {
+    if (passedBanner) {
+      setPassedBanner(null);
+    } else if (isDropPinMode || movingMission) {
+      setIsDropPinMode(false);
+      setMovingMission(null);
+    } else if (missionModalOpen) {
+      setMissionModalOpen(false);
+      setEditingMission(null);
+      setPendingDropCoords(null);
+      setPendingWorldLoc(null);
+    } else if (todoistModalOpen) {
+      setTodoistModalOpen(false);
+    } else if (shareModalOpen) {
+      setShareModalOpen(false);
+    } else if (selectedMissionId) {
+      setSelectedMissionId(null);
+    } else if (activeTab !== 'map') {
+      setActiveTab('map');
+    } else if (mapMode === 'world') {
+      setMapMode('home');
+    } else {
+      CapacitorApp.minimizeApp().catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let active = true;
+    const handlePromise = CapacitorApp.addListener('backButton', () => {
+      if (active) backHandlerRef.current();
+    });
+    return () => {
+      active = false;
+      handlePromise.then((handle) => handle.remove()).catch(() => {});
+    };
+  }, []);
 
   const activeMissions = useMemo(
     () => missions.filter((m) => !m.isCompleted),

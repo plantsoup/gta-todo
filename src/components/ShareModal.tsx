@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Share } from '@capacitor/share';
 import { Check, Copy, Gamepad2, Heart, Share2, X } from 'lucide-react';
 import { Mission } from '../types/mission';
 import { encodeMissionPack } from '../utils/sharePack';
+
+const LS_PUBLIC_WEB_URL = 'homevi_public_web_url_v1';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -20,7 +24,21 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   onEnterPlayerMode,
   onClose,
 }) => {
+  const isNative = Capacitor.isNativePlatform();
   const [copied, setCopied] = useState(false);
+  const [publicWebUrl, setPublicWebUrl] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const saved = localStorage.getItem(LS_PUBLIC_WEB_URL);
+      if (saved) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return (
+      (import.meta as unknown as { env?: Record<string, string> }).env
+        ?.VITE_PUBLIC_WEB_URL || ''
+    );
+  });
 
   const activeMissions = useMemo(
     () => missions.filter((m) => !m.isCompleted),
@@ -35,11 +53,24 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const shareUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
     const encoded = encodeMissionPack(appreciationName, activeMissions);
-    const base = `${window.location.origin}${window.location.pathname}`;
+    const trimmedPublic = publicWebUrl.trim().replace(/\/+$/, '');
+    const base =
+      isNative && trimmedPublic
+        ? trimmedPublic
+        : `${window.location.origin}${window.location.pathname}`;
     return `${base}#pack=${encoded}`;
-  }, [appreciationName, activeMissions]);
+  }, [appreciationName, activeMissions, isNative, publicWebUrl]);
 
   if (!isOpen) return null;
+
+  const handlePublicWebUrlChange = (value: string) => {
+    setPublicWebUrl(value);
+    try {
+      localStorage.setItem(LS_PUBLIC_WEB_URL, value);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const handleCopy = async () => {
     try {
@@ -47,9 +78,46 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
-      // Fallback
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2200);
+      } catch {
+        // Fallback unavailable
+      }
     }
   };
+
+  const handleNativeShare = async () => {
+    try {
+      if (isNative) {
+        await Share.share({
+          title: 'HOME VI · Mission Pack',
+          text: `${appreciationName || 'Home HQ'} sent you ${activeMissions.length} home mission${activeMissions.length === 1 ? '' : 's'}!`,
+          url: shareUrl,
+          dialogTitle: 'Send Home Missions',
+        });
+      } else if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: 'HOME VI · Mission Pack',
+          text: `${appreciationName || 'Home HQ'} sent you ${activeMissions.length} home mission${activeMissions.length === 1 ? '' : 's'}!`,
+          url: shareUrl,
+        });
+      }
+    } catch {
+      // User dismissed share sheet
+    }
+  };
+
+  const canNativeShare =
+    isNative || (typeof navigator !== 'undefined' && typeof navigator.share === 'function');
 
   return (
     <div
@@ -107,6 +175,25 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             </div>
           </div>
 
+          {/* Public Web App URL override when running inside Android app */}
+          {isNative && (
+            <div>
+              <label className="block text-[11px] font-mono-hud uppercase text-slate-300 mb-1.5">
+                PUBLIC WEB APP URL (FOR EXTERNAL LINKS)
+              </label>
+              <input
+                type="url"
+                value={publicWebUrl}
+                onChange={(e) => handlePublicWebUrlChange(e.target.value)}
+                placeholder="https://your-home-missions.example.com"
+                className="w-full px-3 py-2 bg-[#151a2e] border border-white/15 text-xs font-mono-hud text-white focus:outline-none focus:border-[#38d9c0]"
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Set your hosted web URL so partners can open shared links from their browser.
+              </p>
+            </div>
+          )}
+
           {/* Share URL Box */}
           <div>
             <label className="block text-[11px] font-mono-hud uppercase text-slate-300 mb-1.5">
@@ -117,7 +204,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 type="text"
                 readOnly
                 value={shareUrl}
-                className="flex-1 px-3 py-2 bg-[#151a2e] border border-white/12 text-xs font-mono-hud text-slate-300 focus:outline-none"
+                className="flex-1 min-w-0 px-3 py-2 bg-[#151a2e] border border-white/12 text-xs font-mono-hud text-slate-300 focus:outline-none"
               />
               <button
                 onClick={handleCopy}
@@ -126,6 +213,15 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 {copied ? <Check size={15} strokeWidth={3} /> : <Copy size={15} />}
                 {copied ? 'COPIED' : 'COPY'}
               </button>
+              {canNativeShare && (
+                <button
+                  onClick={handleNativeShare}
+                  className="px-3 py-2 bg-[#38d9c0] hover:bg-[#5ae5cf] text-[#151a2e] font-gta font-extrabold text-base uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Share2 size={15} />
+                  SEND
+                </button>
+              )}
             </div>
             <p className="mt-1 text-[11px] text-slate-400">
               Note: Share links never contain your Todoist API token — only the mission list.
